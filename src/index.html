@@ -29,6 +29,30 @@
         <div id="login-erro" class="erro-inline oculto"></div>
         <button type="submit" class="btn-primario btn-bloco" id="btn-entrar">Entrar</button>
       </form>
+      <div style="text-align:center;margin-top:16px">
+        <button type="button" id="btn-abrir-cfg-login" class="btn-link" style="font-size:0.8rem;color:#888;text-decoration:underline">⚙️ Configurar servidor</button>
+      </div>
+      <!-- PIN de acesso ao painel de configuração -->
+      <div id="painel-cfg-pin" style="display:none;margin-top:12px;border-top:1px solid #e5e7eb;padding-top:12px">
+        <p style="font-size:0.8rem;color:#666;margin-bottom:8px;text-align:center">PIN de acesso</p>
+        <div style="display:flex;gap:8px">
+          <input type="password" id="cfg-pin-input" inputmode="numeric" maxlength="8" placeholder="••••" style="flex:1;padding:8px;border:1px solid #d1d5db;border-radius:6px;font-size:1rem">
+          <button type="button" id="btn-cfg-pin-ok" class="btn-primario" style="padding:8px 16px">OK</button>
+        </div>
+        <p id="cfg-pin-erro" style="display:none;color:#dc2626;font-size:0.8rem;margin-top:4px;text-align:center"></p>
+      </div>
+      <div id="painel-cfg-login" style="display:none;margin-top:12px;border-top:1px solid #e5e7eb;padding-top:16px">
+        <div class="campo">
+          <label>URL do backend (GAS)</label>
+          <input type="url" id="login-cfg-url" placeholder="https://script.google.com/macros/s/...">
+        </div>
+        <div class="campo">
+          <label>Token do estabelecimento</label>
+          <input type="text" id="login-cfg-token" placeholder="Token fornecido pelo suporte">
+        </div>
+        <button type="button" id="btn-salvar-cfg-login" class="btn-primario btn-bloco">Salvar e continuar</button>
+        <p id="login-cfg-ok" style="display:none;color:#16a34a;text-align:center;margin-top:8px;font-size:0.9rem">✅ Configurações salvas! Faça login.</p>
+      </div>
     </div>
   </div>
 </div>
@@ -40,6 +64,7 @@
     <button id="btn-menu" class="btn-icone" aria-label="Menu">☰</button>
     <span id="header-titulo" class="header-titulo">Dashboard</span>
     <div class="header-acoes">
+      <button id="btn-fechar-dia" class="btn-icone" title="Fechar dia" style="display:none">📋</button>
       <span id="header-usuario" class="header-usuario"></span>
       <button id="btn-sair" class="btn-icone" title="Sair">⏻</button>
     </div>
@@ -80,6 +105,7 @@
         <p class="subtitulo" id="dash-data"></p>
       </div>
 
+      <div id="aviso-validade" class="aviso-card vermelho oculto" style="cursor:pointer" onclick="irParaEstoque()"></div>
       <div id="aviso-caixa" class="aviso-card amarelo oculto">
         <span>⚠️ Nenhum caixa aberto.</span>
         <button class="btn-link" id="btn-abrir-caixa">Abrir caixa agora</button>
@@ -272,6 +298,11 @@
           <label>Endereço</label>
           <input type="text" id="cfg-endereco">
         </div>
+        <div class="campo">
+          <label>Horário de fechamento automático do dia</label>
+          <input type="time" id="cfg-horario-fechamento" value="23:00">
+          <small style="color:var(--texto2);display:block;margin-top:4px">O sistema gera o relatório automaticamente neste horário. Se falhar, gera no próximo acesso.</small>
+        </div>
         <button id="btn-salvar-config" class="btn-primario btn-bloco">Salvar configurações</button>
         <p id="cfg-msg" class="msg-sucesso oculto">Configurações salvas!</p>
       </div>
@@ -432,6 +463,11 @@
           <input type="number" id="prod-estoque-min" inputmode="numeric" min="0" placeholder="0">
         </div>
       </div>
+      <div class="campo">
+        <label>Data de validade (opcional)</label>
+        <input type="date" id="prod-validade">
+        <small style="color:var(--texto2)">Deixe em branco para produtos sem validade. Alerta automático quando próxima do vencimento.</small>
+      </div>
       <div id="prod-erro" class="erro-inline oculto"></div>
       <button id="btn-salvar-produto" class="btn-primario btn-bloco">Salvar produto</button>
     </div>
@@ -497,6 +533,25 @@
 
 <!-- Toast de feedback -->
 <div id="toast" class="toast oculto"></div>
+
+<!-- ===================== MODAL FECHAMENTO DE DIA ===================== -->
+<div id="modal-fechamento" class="modal-overlay oculto">
+  <div class="modal modal-pequeno">
+    <div class="modal-header">
+      <h3>📋 Fechar o dia</h3>
+      <button class="btn-icone btn-fechar-modal" id="btn-fech-cancelar">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <p class="modal-desc">Gerar relatório de fechamento do dia <strong id="fech-data-label"></strong>?</p>
+      <p style="font-size:0.85rem;color:var(--texto2);margin-bottom:16px">O relatório será salvo no Google Drive e ficará disponível para impressão.</p>
+      <div id="fech-resultado" class="oculto" style="margin-bottom:12px"></div>
+    </div>
+    <div class="modal-footer" style="display:flex;gap:8px" id="fech-footer">
+      <button class="btn-secundario" id="btn-fech-adiar" style="flex:1">Adiar</button>
+      <button class="btn-primario" id="btn-fech-gerar" style="flex:2">📋 Gerar e salvar</button>
+    </div>
+  </div>
+</div>
 
 <!-- Scripts -->
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>

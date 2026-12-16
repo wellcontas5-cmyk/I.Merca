@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.0 — 2026-12-16
+// Versão 2.1 — 2026-12-16
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -43,6 +43,9 @@ function _rotear(p) {
   try {
     var acao = p.acao || '';
 
+    // ── Rotas públicas (sem token, sem adminToken) ──
+    if (acao === 'verificarCfgPin') return verificarCfgPin(p);
+
     // ── Rotas admin (token especial, sem cliente específico) ──
     if (p.adminToken) {
       if (p.adminToken !== ADMIN_TOKEN) return { ok: false, erro: 'Token admin inválido.' };
@@ -51,12 +54,14 @@ function _rotear(p) {
         case 'adminListarClientes':  return adminListarClientes();
         case 'adminAtualizarCliente':return adminAtualizarCliente(p);
         case 'adminBloquearCliente': return adminBloquearCliente(p);
+        case 'adminDeletarCliente':  return adminDeletarCliente(p);
         case 'adminGetDashboard':         return adminGetDashboard();
         case 'adminInicializarMaster':    return inicializarMaster();
         case 'adminRegistrarPagamento':   return adminRegistrarPagamento(p);
         case 'adminGetPagamentos':        return adminGetPagamentos(p);
         case 'adminExtenderTrial':        return adminExtenderTrial(p);
         case 'adminVerificarInadimplentes': return adminVerificarInadimplentes();
+        case 'adminSetCfgPin':       return adminSetCfgPin(p);
         default: return { ok: false, erro: 'Ação admin desconhecida: ' + acao };
       }
     }
@@ -97,10 +102,16 @@ function _rotear(p) {
       case 'cancelarVenda':   return cancelarVenda(p, ss);
       case 'getRelatorio':    return getRelatorio(p, ss);
       case 'getVendasDia':    return getVendasDia(p, ss);
-      case 'getEstoque':      return getEstoque(p, ss);
-      case 'getUsuarios':     return getUsuarios(p, ss);
-      case 'salvarUsuario':   return salvarUsuario(p, ss);
-      case 'atualizarConfig': return atualizarConfig(p, ss);
+      case 'getEstoque':           return getEstoque(p, ss);
+      case 'getUsuarios':          return getUsuarios(p, ss);
+      case 'salvarUsuario':        return salvarUsuario(p, ss);
+      case 'atualizarConfig':      return atualizarConfig(p, ss);
+      case 'registrarLogin':       return registrarLogin(p, ss);
+      case 'registrarLogout':      return registrarLogout(p, ss);
+      case 'fecharDia':            return fecharDia(p, ss, cliente);
+      case 'getRelatorioFechamento': return getRelatorioFechamento(p, ss);
+      case 'listarFechamentos':    return listarFechamentos(p, ss);
+      case 'getProdutosVencendo':  return getProdutosVencendo(p, ss);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
@@ -270,7 +281,7 @@ function getConfig(ss, cliente) {
 function atualizarConfig(p, ss) {
   _verificarPerfil(p, ['admin']);
   var aba = _aba(ss, 'Config');
-  var campos = ['nomeEstabelecimento', 'cnpj', 'telefone', 'endereco', 'corMarca'];
+  var campos = ['nomeEstabelecimento', 'cnpj', 'telefone', 'endereco', 'corMarca', 'horarioFechamento', 'alertaValidadeDias'];
   campos.forEach(function (campo) {
     if (p[campo] === undefined) return;
     var dados = aba.getDataRange().getValues();
@@ -299,7 +310,8 @@ function login(p, ss) {
     if (l[3].toString().toLowerCase() === p.email.toLowerCase() &&
         l[4].toString() === p.pin.toString() &&
         l[5] === true) {
-      return { ok: true, usuario: { id: l[0], nome: l[1], perfil: l[2], email: l[3] } };
+      var perms = []; try { perms = JSON.parse(l[7] || '[]'); } catch(_) {}
+      return { ok: true, usuario: { id: l[0], nome: l[1], perfil: l[2], email: l[3], permissoes: perms } };
     }
   }
   return { ok: false, erro: 'E-mail ou PIN incorretos.' };
@@ -356,6 +368,7 @@ function salvarProduto(p, ss) {
         aba.getRange(r, 7).setValue(parseFloat(p.precoVenda));
         aba.getRange(r, 9).setValue(parseFloat(p.estoqueMinimo) || 0);
         aba.getRange(r, 11).setValue(agora);
+        if (p.dataValidade !== undefined) aba.getRange(r, 12).setValue(p.dataValidade || '');
         return { ok: true, id: p.id };
       }
     }
@@ -364,7 +377,7 @@ function salvarProduto(p, ss) {
   var id = Utilities.getUuid();
   aba.appendRow([id, p.codigoBarras||'', p.nome, p.categoria||'', p.unidade||'un',
     parseFloat(p.precoCusto)||0, parseFloat(p.precoVenda), 0,
-    parseFloat(p.estoqueMinimo)||0, true, agora]);
+    parseFloat(p.estoqueMinimo)||0, true, agora, p.dataValidade||'']);
   return { ok: true, id: id };
 }
 
@@ -384,8 +397,36 @@ function apagarProduto(p, ss) {
 }
 
 function _mapProduto(l) {
+  var dv = l[11] ? l[11].toString().split('T')[0] : '';
   return { id:l[0], codigoBarras:l[1], nome:l[2], categoria:l[3], unidade:l[4],
-           precoCusto:l[5], precoVenda:l[6], estoque:l[7], estoqueMinimo:l[8], ativo:l[9], updatedAt:l[10] };
+           precoCusto:l[5], precoVenda:l[6], estoque:l[7], estoqueMinimo:l[8], ativo:l[9], updatedAt:l[10],
+           dataValidade: dv };
+}
+
+// ─────────────────────────────────────────
+// VALIDADE DE PRODUTOS
+// ─────────────────────────────────────────
+
+function getProdutosVencendo(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa','repositor','entregador']);
+  var cfg = _getConfigMap(ss);
+  var diasAlerta = parseInt(cfg.alertaValidadeDias) || 15;
+  var hoje = new Date(); hoje.setHours(0,0,0,0);
+  var limite = new Date(hoje); limite.setDate(limite.getDate() + diasAlerta);
+  var linhas = _aba(ss, 'Products').getDataRange().getValues();
+  var vencendo = [], vencidos = [];
+  for (var i = 1; i < linhas.length; i++) {
+    var l = linhas[i];
+    if (!l[0] || l[9] === false || !l[11]) continue; // sem dataValidade = ignorar
+    var dv = new Date(l[11].toString().split('T')[0]); dv.setHours(0,0,0,0);
+    var prod = Object.assign(_mapProduto(l), { diasRestantes: Math.ceil((dv - hoje) / 86400000) });
+    if (dv < hoje) vencidos.push(prod);
+    else if (dv <= limite) vencendo.push(prod);
+  }
+  // ordenar: mais urgentes primeiro
+  vencidos.sort(function(a,b){ return a.diasRestantes - b.diasRestantes; });
+  vencendo.sort(function(a,b){ return a.diasRestantes - b.diasRestantes; });
+  return { ok: true, vencendo: vencendo, vencidos: vencidos, diasAlerta: diasAlerta };
 }
 
 // ─────────────────────────────────────────
@@ -623,7 +664,10 @@ function getUsuarios(p, ss) {
   var usuarios = [];
   for (var i = 1; i < linhas.length; i++) {
     if (!linhas[i][0]) continue;
-    usuarios.push({id:linhas[i][0], nome:linhas[i][1], perfil:linhas[i][2], email:linhas[i][3], ativo:linhas[i][5], criadoEm:linhas[i][6]});
+    var perms = [];
+    try { perms = JSON.parse(linhas[i][7] || '[]'); } catch(_) {}
+    usuarios.push({id:linhas[i][0], nome:linhas[i][1], perfil:linhas[i][2], email:linhas[i][3],
+      ativo:linhas[i][5], criadoEm:linhas[i][6], permissoes:perms});
   }
   return { ok:true, usuarios:usuarios };
 }
@@ -633,6 +677,7 @@ function salvarUsuario(p, ss) {
   _exigir(p, ['nome','perfil','email']);
   var aba = _aba(ss,'Users');
   var agora = new Date().toISOString();
+  var permsStr = JSON.stringify(Array.isArray(p.permissoes) ? p.permissoes : []);
   if (p.id) {
     var linhas = aba.getDataRange().getValues();
     for (var i = 1; i < linhas.length; i++) {
@@ -643,6 +688,7 @@ function salvarUsuario(p, ss) {
       aba.getRange(r,4).setValue(p.email);
       if (p.pin) aba.getRange(r,5).setValue(p.pin.toString());
       aba.getRange(r,6).setValue(p.ativo!==false);
+      aba.getRange(r,8).setValue(permsStr);
       return { ok:true };
     }
     return { ok:false, erro:'Usuário não encontrado.' };
@@ -654,7 +700,7 @@ function salvarUsuario(p, ss) {
   }
   if (!p.pin) return { ok:false, erro:'PIN obrigatório para novo usuário.' };
   var id = Utilities.getUuid();
-  aba.appendRow([id, p.nome, p.perfil, p.email, p.pin.toString(), true, agora]);
+  aba.appendRow([id, p.nome, p.perfil, p.email, p.pin.toString(), true, agora, permsStr]);
   return { ok:true, id:id };
 }
 
@@ -772,8 +818,10 @@ function inicializarMaster() {
 function _inicializarAbasCliente(ss, nomeLoja, cnpj) {
   var abas = {
     Config:         ['chave','valor'],
-    Users:          ['id','nome','perfil','email','pin','ativo','criadoEm'],
-    Products:       ['id','codigoBarras','nome','categoria','unidade','precoCusto','precoVenda','estoque','estoqueMinimo','ativo','updatedAt'],
+    Users:          ['id','nome','perfil','email','pin','ativo','criadoEm','permissoes'],
+    UserLogs:       ['id','usuarioId','usuarioNome','perfil','evento','dataHora','deviceId'],
+    Fechamentos:    ['id','data','operadorId','operadorNome','geradoEm','urlDrive','automatico','totalVendas','totalDinheiro','totalCartao','totalPix'],
+    Products:       ['id','codigoBarras','nome','categoria','unidade','precoCusto','precoVenda','estoque','estoqueMinimo','ativo','updatedAt','dataValidade'],
     Sales:          ['id','caixaId','operadorId','operadorNome','dataHora','total','desconto','formaPagamento','pagamentos','status','deviceId'],
     SaleItems:      ['vendaId','produtoId','codigoBarras','nome','qtd','precoUnitario','total'],
     CaixaSessoes:   ['id','operadorId','operadorNome','abertura','fechamento','status','valorAbertura','totalVendas','totalDinheiro','totalCartao','totalPix','observacao'],
@@ -783,17 +831,74 @@ function _inicializarAbasCliente(ss, nomeLoja, cnpj) {
     var aba = ss.getSheetByName(nome) || ss.insertSheet(nome);
     aba.getRange(1,1,1,abas[nome].length).setValues([abas[nome]]).setFontWeight('bold').setBackground('#1a73e8').setFontColor('#fff');
   }
-  // admin padrão
+  // admin padrão (coluna permissoes = '[]' — admin não precisa pois tem acesso total)
   var abaUsers = ss.getSheetByName('Users');
   if (abaUsers.getLastRow() < 2) {
-    abaUsers.appendRow([Utilities.getUuid(),'Administrador','admin','admin@'+nomeLoja.toLowerCase().replace(/\s+/g,'')+'.com','1234',true,new Date().toISOString()]);
+    abaUsers.appendRow([Utilities.getUuid(),'Administrador','admin','admin@'+nomeLoja.toLowerCase().replace(/\s+/g,'')+'.com','1234',true,new Date().toISOString(),'[]']);
   }
   // config padrão
   var abaCfg = ss.getSheetByName('Config');
   if (abaCfg.getLastRow() < 2) {
-    [['nomeEstabelecimento',nomeLoja],['cnpj',cnpj],['telefone',''],['endereco',''],['corMarca','#16a34a'],['versao','1.0.0']]
+    [['nomeEstabelecimento',nomeLoja],['cnpj',cnpj],['telefone',''],['endereco',''],
+     ['corMarca','#16a34a'],['versao','1.0.0'],['horarioFechamento','23:00'],['alertaValidadeDias','15']]
       .forEach(function(par){ abaCfg.appendRow(par); });
   }
+}
+
+// ─────────────────────────────────────────
+// PIN DE CONFIGURAÇÃO (protege "Configurar servidor" na tela de login)
+// ─────────────────────────────────────────
+
+// Rota pública — chamada ANTES do login, sem token nem adminToken
+function verificarCfgPin(p) {
+  var stored = PropertiesService.getScriptProperties().getProperty('CFG_PIN') || '1234';
+  if (!p.pin || p.pin.toString() !== stored) return { ok: false, erro: 'PIN incorreto.' };
+  return { ok: true };
+}
+
+// Rota admin — altera o PIN (default: '1234')
+function adminSetCfgPin(p) {
+  _exigir(p, ['pin']);
+  var novo = p.pin.toString().replace(/\D/g,'');
+  if (novo.length < 4) return { ok: false, erro: 'PIN deve ter no mínimo 4 dígitos.' };
+  PropertiesService.getScriptProperties().setProperty('CFG_PIN', novo);
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────
+// ADMIN — DELETAR CLIENTE (remove planilha + Drive + master)
+// ─────────────────────────────────────────
+
+function adminDeletarCliente(p) {
+  _exigir(p, ['clienteId']);
+  var master = SpreadsheetApp.openById(MASTER_SHEET_ID);
+  var aba = master.getSheetByName('Clientes');
+  var dados = aba.getDataRange().getValues();
+  for (var i = 1; i < dados.length; i++) {
+    if (dados[i][0] !== p.clienteId) continue;
+    var sheetId   = dados[i][2];
+    var nomeLoja  = dados[i][3];
+    var erros = [];
+
+    // 1. Mover planilha do cliente para a lixeira
+    if (sheetId) {
+      try { DriveApp.getFileById(sheetId).setTrashed(true); }
+      catch(e) { erros.push('planilha: ' + e.message); }
+    }
+
+    // 2. Mover pasta de relatórios do Drive para a lixeira
+    if (nomeLoja) {
+      try {
+        var pastas = DriveApp.getFoldersByName('I.Merca — ' + nomeLoja);
+        while (pastas.hasNext()) pastas.next().setTrashed(true);
+      } catch(e) { erros.push('Drive: ' + e.message); }
+    }
+
+    // 3. Remover linha da master
+    aba.deleteRow(i + 1);
+    return { ok: true, nomeLoja: nomeLoja, erros: erros.length ? erros : undefined };
+  }
+  return { ok: false, erro: 'Cliente não encontrado.' };
 }
 
 // Função de conveniência para usar no console do GAS
@@ -803,6 +908,308 @@ function cadastrarClienteConsole(nomeLoja, plano, cnpj) {
   Logger.log(JSON.stringify(r, null, 2));
   Logger.log('\n\nConfigure o frontend do cliente com:\n  urlGas: URL desta implantação\n  token: ' + r.token);
   return r;
+}
+
+// ─────────────────────────────────────────
+// PERMISSÕES GRANULARES
+// ─────────────────────────────────────────
+
+// Admin tem acesso irrestrito. Gerente precisa de permissão extra para funcionalidades além do básico.
+// Outros perfis: apenas as rotas explicitamente listadas em _verificarPerfil().
+function _temPermissao(p, permissao) {
+  if (p.perfil === 'admin') return true;
+  if (!p.permissoes) return false;
+  var perms = Array.isArray(p.permissoes) ? p.permissoes : [];
+  try { if (typeof p.permissoes === 'string') perms = JSON.parse(p.permissoes); } catch(_) {}
+  return perms.indexOf(permissao) >= 0;
+}
+
+// ─────────────────────────────────────────
+// LOGS DE USUÁRIO (presença e rastreio)
+// ─────────────────────────────────────────
+
+function registrarLogin(p, ss) {
+  _exigir(p, ['usuarioId','usuarioNome','perfil']);
+  var aba = _aba(ss, 'UserLogs');
+  aba.appendRow([Utilities.getUuid(), p.usuarioId, p.usuarioNome, p.perfil, 'login', new Date().toISOString(), p.deviceId||'']);
+  return { ok: true };
+}
+
+function registrarLogout(p, ss) {
+  _exigir(p, ['usuarioId']);
+  var aba = _aba(ss, 'UserLogs');
+  aba.appendRow([Utilities.getUuid(), p.usuarioId, p.usuarioNome||'', p.perfil||'', 'logout', new Date().toISOString(), p.deviceId||'']);
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────
+// FECHAMENTO DE DIA
+// ─────────────────────────────────────────
+
+function fecharDia(p, ss, cliente) {
+  if (p.perfil !== 'admin' && !_temPermissao(p, 'fechar_dia')) {
+    return { ok: false, erro: 'Sem permissão para fechar o dia.' };
+  }
+  var data = p.data || new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+  var automatico = p.automatico === true || p.automatico === 'true';
+
+  // coletar dados do dia
+  var usuarios  = _coletarUsuariosAtivos(ss);
+  var userLogs  = _coletarLogsDia(ss, data);
+  var caixas    = _coletarCaixasDia(ss, data);
+  var vendas    = _coletarVendasDia(ss, data);
+  var cfg       = _getConfigMap(ss);
+
+  // calcular totais
+  var totais = { vendas: 0, dinheiro: 0, cartao: 0, pix: 0 };
+  vendas.forEach(function(v) {
+    if (v.status === 'cancelada') return;
+    totais.vendas += parseFloat(v.total) || 0;
+    try {
+      var pags = typeof v.pagamentos === 'string' ? JSON.parse(v.pagamentos) : (v.pagamentos || []);
+      pags.forEach(function(pg) {
+        var val = parseFloat(pg.valor) || 0;
+        if (pg.forma === 'dinheiro') totais.dinheiro += val;
+        else if (pg.forma === 'cartao_credito' || pg.forma === 'cartao_debito') totais.cartao += val;
+        else if (pg.forma === 'pix') totais.pix += val;
+      });
+    } catch(_) {}
+  });
+
+  // gerar HTML do relatório
+  var nomeLoja = cfg.nomeEstabelecimento || cliente.nomeLoja || 'Loja';
+  var html = _gerarHtmlRelatorio(data, nomeLoja, cfg, userLogs, usuarios, caixas, vendas, totais, automatico);
+
+  // salvar no Drive
+  var urlDrive = '';
+  try { urlDrive = _salvarRelatorioDrive(nomeLoja, data, html); } catch(e) { urlDrive = 'Erro Drive: ' + e.message; }
+
+  // registrar na aba Fechamentos
+  var abaFech = _aba(ss, 'Fechamentos');
+  var id = Utilities.getUuid();
+  abaFech.appendRow([id, data, p.usuarioId||'auto', p.usuarioNome||'automático', new Date().toISOString(),
+    urlDrive, automatico, totais.vendas, totais.dinheiro, totais.cartao, totais.pix]);
+
+  return { ok: true, id: id, data: data, totais: totais, urlDrive: urlDrive, html: html };
+}
+
+function getRelatorioFechamento(p, ss) {
+  _exigir(p, ['data']);
+  var aba = _aba(ss, 'Fechamentos');
+  var linhas = aba.getDataRange().getValues();
+  for (var i = 1; i < linhas.length; i++) {
+    if (linhas[i][1] === p.data) {
+      return { ok: true, fechamento: {
+        id: linhas[i][0], data: linhas[i][1], operadorId: linhas[i][2], operadorNome: linhas[i][3],
+        geradoEm: linhas[i][4], urlDrive: linhas[i][5], automatico: linhas[i][6],
+        totalVendas: linhas[i][7], totalDinheiro: linhas[i][8], totalCartao: linhas[i][9], totalPix: linhas[i][10]
+      }};
+    }
+  }
+  return { ok: false, erro: 'Fechamento não encontrado para ' + p.data };
+}
+
+function listarFechamentos(p, ss) {
+  if (p.perfil !== 'admin' && !_temPermissao(p, 'ver_relatorios')) {
+    return { ok: false, erro: 'Sem permissão.' };
+  }
+  var aba = _aba(ss, 'Fechamentos');
+  var linhas = aba.getDataRange().getValues();
+  var lista = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0]) continue;
+    if (p.ano  && !linhas[i][1].startsWith(p.ano))  continue;
+    if (p.mes  && linhas[i][1].substring(5,7) !== p.mes) continue;
+    lista.push({ id:linhas[i][0], data:linhas[i][1], operadorNome:linhas[i][3],
+      geradoEm:linhas[i][4], urlDrive:linhas[i][5], automatico:linhas[i][6],
+      totalVendas:linhas[i][7] });
+  }
+  lista.sort(function(a,b) { return b.data.localeCompare(a.data); });
+  return { ok: true, fechamentos: lista };
+}
+
+// ─── Helpers de coleta para fechamento ───
+
+function _coletarLogsDia(ss, data) {
+  var linhas = _aba(ss, 'UserLogs').getDataRange().getValues();
+  var logs = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0]) continue;
+    if ((linhas[i][5] || '').toString().startsWith(data)) {
+      logs.push({ id:linhas[i][0], usuarioId:linhas[i][1], usuarioNome:linhas[i][2],
+        perfil:linhas[i][3], evento:linhas[i][4], dataHora:linhas[i][5] });
+    }
+  }
+  return logs;
+}
+
+function _coletarCaixasDia(ss, data) {
+  var linhas = _aba(ss, 'CaixaSessoes').getDataRange().getValues();
+  var caixas = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0]) continue;
+    var abertura = (linhas[i][3] || '').toString();
+    if (abertura.startsWith(data)) {
+      caixas.push({ id:linhas[i][0], operadorId:linhas[i][1], operadorNome:linhas[i][2],
+        abertura:linhas[i][3], fechamento:linhas[i][4], status:linhas[i][5],
+        valorAbertura:linhas[i][6], totalVendas:linhas[i][7],
+        totalDinheiro:linhas[i][8], totalCartao:linhas[i][9], totalPix:linhas[i][10] });
+    }
+  }
+  return caixas;
+}
+
+function _coletarVendasDia(ss, data) {
+  var linhas = _aba(ss, 'Sales').getDataRange().getValues();
+  var vendas = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0]) continue;
+    if ((linhas[i][4] || '').toString().startsWith(data)) {
+      vendas.push({ id:linhas[i][0], operadorId:linhas[i][2], operadorNome:linhas[i][3],
+        dataHora:linhas[i][4], total:linhas[i][5], desconto:linhas[i][6],
+        formaPagamento:linhas[i][7], pagamentos:linhas[i][8], status:linhas[i][9] });
+    }
+  }
+  return vendas;
+}
+
+function _coletarUsuariosAtivos(ss) {
+  var linhas = _aba(ss, 'Users').getDataRange().getValues();
+  var usuarios = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0] || linhas[i][5] === false) continue;
+    usuarios.push({ id:linhas[i][0], nome:linhas[i][1], perfil:linhas[i][2] });
+  }
+  return usuarios;
+}
+
+function _getConfigMap(ss) {
+  var linhas = _aba(ss, 'Config').getDataRange().getValues();
+  var cfg = {};
+  for (var i = 1; i < linhas.length; i++) { if (linhas[i][0]) cfg[linhas[i][0]] = linhas[i][1]; }
+  return cfg;
+}
+
+// ─── Gerador de HTML do relatório ───
+
+function _gerarHtmlRelatorio(data, nomeLoja, cfg, userLogs, usuarios, caixas, vendas, totais, automatico) {
+  var dataFmt = data.split('-').reverse().join('/');
+  var geradoEm = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm');
+
+  // usuários que logaram no dia
+  var idsQuePresentearam = {};
+  userLogs.filter(function(l) { return l.evento === 'login'; })
+    .forEach(function(l) { idsQuePresentearam[l.usuarioId] = l; });
+
+  // resumo por operador (vendas)
+  var porOperador = {};
+  vendas.filter(function(v) { return v.status !== 'cancelada'; }).forEach(function(v) {
+    var op = v.operadorNome || v.operadorId;
+    if (!porOperador[op]) porOperador[op] = { qtd: 0, total: 0 };
+    porOperador[op].qtd++;
+    porOperador[op].total += parseFloat(v.total) || 0;
+  });
+
+  function fmt(v) { return 'R$ ' + parseFloat(v||0).toFixed(2).replace('.',','); }
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  var rowsPresenca = usuarios.map(function(u) {
+    var presente = !!idsQuePresentearam[u.id];
+    var log = idsQuePresentearam[u.id];
+    var hora = log ? log.dataHora.substring(11,16) : '—';
+    return '<tr><td>'+esc(u.nome)+'</td><td>'+esc(u.perfil)+'</td>'
+      +'<td style="color:'+(presente?'#166534':'#991b1b')+'">'+(presente?'✓ Presente':'✗ Ausente')+'</td>'
+      +'<td>'+hora+'</td></tr>';
+  }).join('');
+
+  var rowsCaixas = caixas.map(function(c) {
+    var ab = c.abertura ? c.abertura.toString().substring(11,16) : '—';
+    var fc = c.fechamento ? c.fechamento.toString().substring(11,16) : (c.status==='aberto'?'<b>Aberto</b>':'—');
+    return '<tr><td>'+esc(c.operadorNome)+'</td><td>'+ab+'</td><td>'+fc+'</td>'
+      +'<td>'+fmt(c.valorAbertura)+'</td><td>'+fmt(c.totalVendas)+'</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="text-align:center;color:#888">Nenhum caixa aberto</td></tr>';
+
+  var rowsOperador = Object.keys(porOperador).map(function(op) {
+    var d = porOperador[op];
+    return '<tr><td>'+esc(op)+'</td><td>'+d.qtd+'</td><td>'+fmt(d.total)+'</td></tr>';
+  }).join('') || '<tr><td colspan="3" style="text-align:center;color:#888">Nenhuma venda</td></tr>';
+
+  var vendasValidas = vendas.filter(function(v){ return v.status !== 'cancelada'; });
+  var vendasCanceladas = vendas.filter(function(v){ return v.status === 'cancelada'; });
+
+  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">'
+    +'<title>Fechamento '+dataFmt+' — '+esc(nomeLoja)+'</title>'
+    +'<style>'
+    +'*{margin:0;padding:0;box-sizing:border-box}'
+    +'body{font-family:Arial,sans-serif;font-size:13px;color:#111;padding:16px;max-width:800px;margin:0 auto}'
+    +'h1{font-size:18px;color:#065f46;margin-bottom:4px}'
+    +'h2{font-size:14px;color:#064e3b;margin:16px 0 6px;border-bottom:1px solid #d1fae5;padding-bottom:4px}'
+    +'table{width:100%;border-collapse:collapse;margin-bottom:8px}'
+    +'th{background:#065f46;color:#fff;padding:5px 8px;text-align:left;font-size:12px}'
+    +'td{padding:4px 8px;border-bottom:1px solid #e5e7eb;font-size:12px}'
+    +'.tile{display:inline-block;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 18px;margin:4px;text-align:center}'
+    +'.tile-val{font-size:20px;font-weight:800;color:#065f46}'
+    +'.tile-label{font-size:11px;color:#6b7280}'
+    +'.aviso{background:#fef3c7;border:1px solid #fcd34d;padding:8px 12px;border-radius:6px;margin-bottom:12px;font-size:12px}'
+    +'@media print{'
+    +'  @page{size:80mm auto;margin:4mm}'
+    +'  body{font-size:10px;padding:4px;max-width:72mm}'
+    +'  h1{font-size:13px} h2{font-size:11px}'
+    +'  .tile{display:block;margin:2px 0;padding:4px;border:none;border-bottom:1px dashed #aaa}'
+    +'  .tile-val{font-size:14px} .no-print{display:none}'
+    +'}'
+    +'</style></head><body>'
+    +'<div class="no-print" style="text-align:right;margin-bottom:12px">'
+    +'<button onclick="window.print()" style="background:#065f46;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;margin-right:8px">🖨️ Imprimir / Térmica</button>'
+    +'<button onclick="window.close()" style="background:#6b7280;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer">Fechar</button>'
+    +'</div>'
+    +(automatico ? '<div class="aviso">⚡ Fechamento automático — gerado pelo sistema sem intervenção do operador.</div>' : '')
+    +'<h1>📋 Relatório de Fechamento</h1>'
+    +'<p style="color:#6b7280;font-size:12px">'+esc(nomeLoja)+' · '+dataFmt+' · Gerado em '+geradoEm+'</p>'
+    +'<div style="margin:12px 0">'
+    +'<div class="tile"><div class="tile-val">'+fmt(totais.vendas)+'</div><div class="tile-label">Total vendas</div></div>'
+    +'<div class="tile"><div class="tile-val">'+vendasValidas.length+'</div><div class="tile-label">Nº vendas</div></div>'
+    +'<div class="tile"><div class="tile-val">'+vendasCanceladas.length+'</div><div class="tile-label">Canceladas</div></div>'
+    +'<div class="tile"><div class="tile-val">'+fmt(totais.dinheiro)+'</div><div class="tile-label">Dinheiro</div></div>'
+    +'<div class="tile"><div class="tile-val">'+fmt(totais.cartao)+'</div><div class="tile-label">Cartão</div></div>'
+    +'<div class="tile"><div class="tile-val">'+fmt(totais.pix)+'</div><div class="tile-label">PIX</div></div>'
+    +'</div>'
+    +'<h2>👥 Presença de Funcionários</h2>'
+    +'<table><thead><tr><th>Nome</th><th>Perfil</th><th>Status</th><th>1º Login</th></tr></thead><tbody>'
+    +rowsPresenca+'</tbody></table>'
+    +'<h2>🧾 Caixas do Dia</h2>'
+    +'<table><thead><tr><th>Operador</th><th>Abertura</th><th>Fechamento</th><th>Val. Abertura</th><th>Total Vendas</th></tr></thead><tbody>'
+    +rowsCaixas+'</tbody></table>'
+    +'<h2>📊 Vendas por Operador</h2>'
+    +'<table><thead><tr><th>Operador</th><th>Qtd. Vendas</th><th>Total</th></tr></thead><tbody>'
+    +rowsOperador+'</tbody></table>'
+    +'<p style="margin-top:16px;font-size:11px;color:#9ca3af;text-align:center">I.Merca — sistema de gestão · '+geradoEm+'</p>'
+    +'</body></html>';
+}
+
+// ─── Salvar relatório no Google Drive ───
+
+function _salvarRelatorioDrive(nomeLoja, data, html) {
+  var pastaNome = 'I.Merca — ' + nomeLoja;
+  var ano = data.substring(0, 4);
+  var mes = data.substring(5, 7);
+
+  function acharOuCriar(parent, nome) {
+    var it = parent.getFoldersByName(nome);
+    return it.hasNext() ? it.next() : parent.createFolder(nome);
+  }
+
+  var raiz    = acharOuCriar(DriveApp.getRootFolder(), pastaNome);
+  var pastaAno = acharOuCriar(raiz, ano);
+  var pastaMes = acharOuCriar(pastaAno, mes);
+
+  var nomeArq = 'Fechamento_' + data + '.html';
+  var it = pastaMes.getFilesByName(nomeArq);
+  var blob = Utilities.newBlob(html, 'text/html', nomeArq);
+  if (it.hasNext()) {
+    var arq = it.next(); arq.setContent(html); return arq.getUrl();
+  }
+  return pastaMes.createFile(blob).getUrl();
 }
 
 // ─────────────────────────────────────────

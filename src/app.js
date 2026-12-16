@@ -12,6 +12,8 @@
   var CAIXA_KEY = 'imerca_caixa';
   var OFFLINE_QUEUE_KEY = 'imerca_offline_queue';
   var OFFLINE_PRODUTOS_KEY = 'imerca_produtos_cache';
+  var ULTIMO_FECHAMENTO_KEY = 'imerca_ultimo_fechamento'; // { data: 'YYYY-MM-DD' }
+  var SYNC_INTERVALO_MS = 15 * 60 * 1000; // 15 minutos
 
   // ─────────────────────────────
   // ESTADO GLOBAL
@@ -225,6 +227,72 @@
     document.title = estado.nomeLoja + ' — Gestão';
   }
 
+  // ─── mini-painel de config na tela de login (primeiro acesso / troca de servidor) ───
+
+  function _abrirPainelConfigLogin() {
+    var cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+    document.getElementById('login-cfg-url').value   = cfg.urlGas || '';
+    document.getElementById('login-cfg-token').value = cfg.token  || '';
+    document.getElementById('painel-cfg-pin').style.display  = 'none';
+    document.getElementById('painel-cfg-login').style.display = 'block';
+    document.getElementById('login-cfg-ok').style.display = 'none';
+  }
+
+  document.getElementById('btn-abrir-cfg-login').addEventListener('click', function () {
+    var cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+    // primeiro acesso: sem URL configurada → abrir painel direto sem pedir PIN
+    if (!cfg.urlGas) { _abrirPainelConfigLogin(); return; }
+    // já configurado: exibir campos de PIN primeiro
+    var pinPanel = document.getElementById('painel-cfg-pin');
+    document.getElementById('painel-cfg-login').style.display = 'none';
+    pinPanel.style.display = pinPanel.style.display === 'none' ? 'block' : 'none';
+    document.getElementById('cfg-pin-input').value = '';
+    document.getElementById('cfg-pin-erro').style.display = 'none';
+  });
+
+  document.getElementById('btn-cfg-pin-ok').addEventListener('click', async function () {
+    var pin = document.getElementById('cfg-pin-input').value.trim();
+    if (!pin) return;
+    var erroEl = document.getElementById('cfg-pin-erro');
+    erroEl.style.display = 'none';
+    var btn = this;
+    btn.disabled = true; btn.textContent = '...';
+    try {
+      var url = JSON.parse(localStorage.getItem(CFG_KEY) || '{}').urlGas;
+      var resp = await fetch(url, { method: 'POST', body: JSON.stringify({ acao: 'verificarCfgPin', pin: pin }), redirect: 'follow' });
+      var json = await resp.json();
+      if (json.ok) {
+        _abrirPainelConfigLogin();
+      } else {
+        erroEl.textContent = 'PIN incorreto.';
+        erroEl.style.display = 'block';
+      }
+    } catch (_) {
+      // sem conexão — mostrar painel direto (admin resolvendo problema)
+      _abrirPainelConfigLogin();
+    }
+    btn.disabled = false; btn.textContent = 'OK';
+  });
+
+  document.getElementById('btn-salvar-cfg-login').addEventListener('click', function () {
+    var url   = document.getElementById('login-cfg-url').value.trim();
+    var token = document.getElementById('login-cfg-token').value.trim();
+    if (!url || !token) { alert('Preencha a URL do backend e o token.'); return; }
+    var cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+    cfg.urlGas = url;
+    cfg.token  = token;
+    localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+    estado.urlGas = url;
+    estado.token  = token;
+    document.getElementById('login-cfg-ok').style.display = 'block';
+    // fechar painel após 1.5s para o usuário ver a confirmação e partir pro login
+    setTimeout(function () {
+      document.getElementById('painel-cfg-login').style.display = 'none';
+      document.getElementById('painel-cfg-pin').style.display   = 'none';
+      document.getElementById('login-cfg-ok').style.display = 'none';
+    }, 1500);
+  });
+
   document.getElementById('form-login').addEventListener('submit', async function (e) {
     e.preventDefault();
     var email = document.getElementById('login-email').value.trim();
@@ -239,6 +307,10 @@
       if (r.ok) {
         estado.usuario = r.usuario;
         localStorage.setItem(SESSAO_KEY, JSON.stringify(r.usuario));
+        // registrar login no servidor (sem bloquear o fluxo)
+        chamarGas({ acao: 'registrarLogin', usuarioId: r.usuario.id,
+          usuarioNome: r.usuario.nome, perfil: r.usuario.perfil,
+          deviceId: navigator.userAgent.substring(0,50) }).catch(function(){});
         inicializarShell();
       } else {
         erro.textContent = r.erro || 'E-mail ou PIN incorretos.';
@@ -268,13 +340,28 @@
     // restaurar caixa aberto da sessão anterior
     var caixaSalvo = JSON.parse(localStorage.getItem(CAIXA_KEY) || 'null');
     if (caixaSalvo && caixaSalvo.operadorId === u.id) estado.caixa = caixaSalvo;
-    // tentar sincronizar fila offline
-    sincronizarFila();
+    // sincronizar fila offline e verificar fechamento pendente
+    sincronizarFila().then(function() {
+      verificarFechamentoPendente(true);
+    });
+    // verificar produtos vencendo (async, sem bloquear)
+    verificarAlertasValidade();
+    // iniciar ciclo de sync periódico
+    iniciarSyncPeriodico();
+    // mostrar/ocultar botão de fechar dia conforme perfil
+    var btnFechDia = document.getElementById('btn-fechar-dia');
+    if (btnFechDia) btnFechDia.style.display = (u.perfil === 'admin' || temPermissao('fechar_dia')) ? '' : 'none';
     irPara('dashboard');
   }
 
-  document.getElementById('btn-sair').addEventListener('click', function () {
+  document.getElementById('btn-sair').addEventListener('click', async function () {
     if (!confirm('Sair da conta?')) return;
+    // registrar logout antes de apagar o estado
+    if (estado.usuario && estado.urlGas) {
+      chamarGas({ acao: 'registrarLogout', usuarioId: estado.usuario.id,
+        usuarioNome: estado.usuario.nome, perfil: estado.usuario.perfil }).catch(function(){});
+    }
+    if (_syncTimer) { clearInterval(_syncTimer); _syncTimer = null; }
     estado.usuario = null;
     estado.caixa = null;
     estado.carrinho = [];
@@ -315,6 +402,9 @@
 
   document.getElementById('btn-abrir-caixa').addEventListener('click', function () { abrirModal('modal-abrir-caixa'); });
   document.getElementById('btn-ir-pdv').addEventListener('click', function () { irPara('pdv'); });
+
+  // expor para onclick inline no banner de validade
+  window.irParaEstoque = function () { irPara('estoque'); };
 
   // ─────────────────────────────
   // CAIXA — ABRIR
@@ -816,14 +906,25 @@
   function renderTabelaEstoque(produtos) {
     var div = document.getElementById('tabela-estoque');
     if (!produtos.length) { div.innerHTML = '<div class="carregando">Nenhum produto cadastrado.</div>'; return; }
-    var html = '<table><thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th>Estoque</th><th>Preço venda</th><th>Ações</th></tr></thead><tbody>';
+    var hoje = new Date(); hoje.setHours(0,0,0,0);
+    var html = '<table><thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th>Estoque</th><th>Validade</th><th>Preço venda</th><th>Ações</th></tr></thead><tbody>';
     produtos.forEach(function (p) {
       var alerta = p.alertaBaixo ? ' <span class="tag-baixo">Baixo</span>' : '';
+      var validadeHtml = '—';
+      if (p.dataValidade) {
+        var dv = new Date(p.dataValidade); dv.setHours(0,0,0,0);
+        var dias = Math.ceil((dv - hoje) / 86400000);
+        var dvFmt = p.dataValidade.split('-').reverse().join('/');
+        if (dias < 0) validadeHtml = '<span class="tag-vencido">⚠ ' + dvFmt + '</span>';
+        else if (dias <= 15) validadeHtml = '<span class="tag-vencendo">' + dvFmt + ' (' + dias + 'd)</span>';
+        else validadeHtml = dvFmt;
+      }
       html += '<tr>' +
         '<td><strong>' + esc(p.nome) + '</strong></td>' +
         '<td><code>' + esc(p.codigoBarras || '—') + '</code></td>' +
         '<td>' + esc(p.categoria || '—') + '</td>' +
         '<td>' + p.estoque + ' ' + (p.unidade || 'un') + alerta + '</td>' +
+        '<td>' + validadeHtml + '</td>' +
         '<td>' + moeda(p.precoVenda) + '</td>' +
         '<td><button class="btn-secundario btn-sm btn-editar-prod" data-id="' + esc(p.id) + '">Editar</button></td>' +
         '</tr>';
@@ -833,6 +934,28 @@
     div.querySelectorAll('.btn-editar-prod').forEach(function (btn) {
       btn.addEventListener('click', function () { abrirModalProduto(btn.dataset.id); });
     });
+  }
+
+  // ─── Alertas de validade no login ───
+  async function verificarAlertasValidade() {
+    var perfil = estado.usuario ? estado.usuario.perfil : '';
+    if (!['admin','gerente','repositor'].includes(perfil)) return;
+    try {
+      var r = await chamarGas({ acao: 'getProdutosVencendo', perfil: perfil });
+      if (!r.ok) return;
+      var total = (r.vencidos || []).length + (r.vencendo || []).length;
+      if (!total) return;
+      var msgs = [];
+      if (r.vencidos.length)  msgs.push(r.vencidos.length + ' VENCIDO(S)');
+      if (r.vencendo.length) msgs.push(r.vencendo.length + ' vencendo em até ' + r.diasAlerta + ' dias');
+      var txt = '🗓️ Validade: ' + msgs.join(' · ') + ' — veja Estoque.';
+      mostrarToast(txt, 8000);
+      var banner = document.getElementById('aviso-validade');
+      if (banner) {
+        banner.textContent = txt;
+        banner.classList.remove('oculto');
+      }
+    } catch (_) {}
   }
 
   document.getElementById('estoque-filtro').addEventListener('input', filtrarEstoque);
@@ -863,6 +986,7 @@
     document.getElementById('prod-preco-venda').value = '';
     document.getElementById('prod-preco-custo').value = '';
     document.getElementById('prod-estoque-min').value = '';
+    document.getElementById('prod-validade').value = '';
     document.getElementById('prod-erro').classList.add('oculto');
     if (id) {
       var p = _produtosEstoque.find(function (x) { return x.id === id; });
@@ -874,6 +998,7 @@
         document.getElementById('prod-preco-venda').value = p.precoVenda;
         document.getElementById('prod-preco-custo').value = p.precoCusto || '';
         document.getElementById('prod-estoque-min').value = p.estoqueMinimo || '';
+        document.getElementById('prod-validade').value = p.dataValidade || '';
       }
     }
     abrirModal('modal-produto');
@@ -899,7 +1024,8 @@
         unidade: document.getElementById('prod-unidade').value,
         precoVenda: preco,
         precoCusto: document.getElementById('prod-preco-custo').value,
-        estoqueMinimo: document.getElementById('prod-estoque-min').value
+        estoqueMinimo: document.getElementById('prod-estoque-min').value,
+        dataValidade: document.getElementById('prod-validade').value || ''
       });
       if (r.ok) {
         App.fecharModal('modal-produto');
@@ -1036,22 +1162,24 @@
   // ─────────────────────────────
   function carregarConfiguracoes() {
     var cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
-    document.getElementById('cfg-url-gas').value   = cfg.urlGas   || '';
-    document.getElementById('cfg-token').value     = cfg.token    || '';
-    document.getElementById('cfg-nome-loja').value = cfg.nomeLoja || '';
-    document.getElementById('cfg-cnpj').value      = cfg.cnpj     || '';
-    document.getElementById('cfg-telefone').value  = cfg.telefone || '';
-    document.getElementById('cfg-endereco').value  = cfg.endereco || '';
+    document.getElementById('cfg-url-gas').value           = cfg.urlGas            || '';
+    document.getElementById('cfg-token').value             = cfg.token             || '';
+    document.getElementById('cfg-nome-loja').value         = cfg.nomeLoja          || '';
+    document.getElementById('cfg-cnpj').value              = cfg.cnpj              || '';
+    document.getElementById('cfg-telefone').value          = cfg.telefone          || '';
+    document.getElementById('cfg-endereco').value          = cfg.endereco          || '';
+    document.getElementById('cfg-horario-fechamento').value = cfg.horarioFechamento || '23:00';
   }
 
   document.getElementById('btn-salvar-config').addEventListener('click', function () {
     var cfg = {
-      urlGas:    document.getElementById('cfg-url-gas').value.trim(),
-      token:     document.getElementById('cfg-token').value.trim(),
-      nomeLoja:  document.getElementById('cfg-nome-loja').value.trim(),
-      cnpj:      document.getElementById('cfg-cnpj').value.trim(),
-      telefone:  document.getElementById('cfg-telefone').value.trim(),
-      endereco:  document.getElementById('cfg-endereco').value.trim()
+      urlGas:             document.getElementById('cfg-url-gas').value.trim(),
+      token:              document.getElementById('cfg-token').value.trim(),
+      nomeLoja:           document.getElementById('cfg-nome-loja').value.trim(),
+      cnpj:               document.getElementById('cfg-cnpj').value.trim(),
+      telefone:           document.getElementById('cfg-telefone').value.trim(),
+      endereco:           document.getElementById('cfg-endereco').value.trim(),
+      horarioFechamento:  document.getElementById('cfg-horario-fechamento').value || '23:00'
     };
     localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
     estado.urlGas  = cfg.urlGas;
@@ -1060,6 +1188,200 @@
     document.getElementById('cfg-msg').classList.remove('oculto');
     setTimeout(function () { document.getElementById('cfg-msg').classList.add('oculto'); }, 3000);
     mostrarToast('✅ Configurações salvas!');
+  });
+
+  // ─────────────────────────────
+  // PERMISSÕES (cliente)
+  // ─────────────────────────────
+  function temPermissao(permissao) {
+    var u = estado.usuario;
+    if (!u) return false;
+    if (u.perfil === 'admin') return true;
+    if (!Array.isArray(u.permissoes)) return false;
+    return u.permissoes.indexOf(permissao) >= 0;
+  }
+
+  // ─────────────────────────────
+  // SYNC PERIÓDICO + ONLINE
+  // ─────────────────────────────
+  var _syncTimer = null;
+
+  function iniciarSyncPeriodico() {
+    if (_syncTimer) clearInterval(_syncTimer);
+    _syncTimer = setInterval(async function () {
+      if (!navigator.onLine || !estado.urlGas) return;
+      await sincronizarFila();
+      // verificar horário de fechamento a cada ciclo (sem prompt — automático)
+      await verificarFechamentoPendente(false);
+    }, SYNC_INTERVALO_MS);
+  }
+
+  window.addEventListener('online', async function () {
+    if (!estado.urlGas) return;
+    await sincronizarFila();
+    mostrarToast('🌐 Conexão restaurada. Dados sincronizados.');
+    // verificar fechamento pendente ao reconectar também
+    await verificarFechamentoPendente(false);
+  });
+
+  // ─────────────────────────────
+  // FECHAMENTO AUTOMÁTICO / PENDENTE
+  // ─────────────────────────────
+
+  function _hojeStr() { return new Date().toISOString().split('T')[0]; }
+
+  function _horaAtualStr() {
+    var n = new Date();
+    return (n.getHours().toString().padStart(2,'0')) + ':' + (n.getMinutes().toString().padStart(2,'0'));
+  }
+
+  function _marcarFechamento(data) {
+    localStorage.setItem(ULTIMO_FECHAMENTO_KEY, JSON.stringify({ data: data }));
+  }
+
+  function _ultimoFechamento() {
+    return JSON.parse(localStorage.getItem(ULTIMO_FECHAMENTO_KEY) || 'null');
+  }
+
+  function _horarioFechamentoConfigurado() {
+    var cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+    return cfg.horarioFechamento || '23:00'; // padrão
+  }
+
+  async function _executarFechamentoAutomatico(data) {
+    mostrarToast('⏳ Fechando automaticamente o dia ' + _fmtData(data) + '...');
+    try {
+      var r = await chamarGas({
+        acao: 'fecharDia', data: data,
+        usuarioId: estado.usuario.id, usuarioNome: estado.usuario.nome,
+        automatico: true
+      });
+      if (r.ok) {
+        _marcarFechamento(data);
+        mostrarToast('✅ Fechamento do dia ' + _fmtData(data) + ' gerado e salvo no Drive.');
+        // abrir relatório em nova aba se tiver URL do Drive
+        if (r.urlDrive && !r.urlDrive.startsWith('Erro')) {
+          setTimeout(function() {
+            if (confirm('Fechamento do dia ' + _fmtData(data) + ' concluído!\nAbrir relatório no Drive?')) {
+              window.open(r.urlDrive, '_blank');
+            }
+          }, 500);
+        }
+        return true;
+      } else {
+        mostrarToast('⚠️ Falha no fechamento: ' + (r.erro || 'Erro desconhecido'));
+        return false;
+      }
+    } catch (e) {
+      mostrarToast('⚠️ Falha no fechamento automático: ' + e.message);
+      return false;
+    }
+  }
+
+  async function verificarFechamentoPendente(mostrarPrompt) {
+    if (!estado.usuario || !estado.urlGas) return;
+    var hoje = _hojeStr();
+    var ult = _ultimoFechamento();
+    var dataAnterior = ult ? ult.data : null;
+
+    // dia anterior sem fechamento — fechar automaticamente (prioridade máxima)
+    if (dataAnterior && dataAnterior < hoje) {
+      await _executarFechamentoAutomatico(dataAnterior);
+      return;
+    }
+
+    // mesmo dia: verificar se passou o horário configurado sem fechamento
+    var horarioConfig = _horarioFechamentoConfigurado();
+    var horarioAtual = _horaAtualStr();
+    var jaFechouHoje = dataAnterior === hoje;
+
+    if (!jaFechouHoje && horarioAtual >= horarioConfig && (estado.usuario.perfil === 'admin' || temPermissao('fechar_dia'))) {
+      // horário configurado passou e ainda não houve fechamento hoje
+      if (mostrarPrompt) {
+        _mostrarModalFechamento(hoje, false);
+      } else {
+        // chamado pelo reconectar/ciclo — fechar automaticamente
+        await _executarFechamentoAutomatico(hoje);
+      }
+    }
+  }
+
+  function _fmtData(d) {
+    if (!d) return '';
+    var p = d.split('-');
+    return p[2] + '/' + p[1] + '/' + p[0];
+  }
+
+  function _mostrarModalFechamento(data, automatico) {
+    var modal = document.getElementById('modal-fechamento');
+    if (!modal) return;
+    document.getElementById('fech-data-label').textContent = _fmtData(data);
+    document.getElementById('fech-resultado').classList.add('oculto');
+    document.getElementById('fech-footer').style.display = 'flex';
+    modal.classList.remove('oculto');
+    modal.dataset.data = data;
+    modal.dataset.automatico = automatico ? '1' : '0';
+  }
+
+  // ─── Event listeners do modal de fechamento ───
+
+  document.getElementById('btn-fechar-dia').addEventListener('click', function () {
+    _mostrarModalFechamento(_hojeStr(), false);
+  });
+
+  document.getElementById('btn-fech-cancelar').addEventListener('click', function () {
+    document.getElementById('modal-fechamento').classList.add('oculto');
+  });
+
+  document.getElementById('btn-fech-adiar').addEventListener('click', function () {
+    document.getElementById('modal-fechamento').classList.add('oculto');
+    mostrarToast('⏰ Fechamento adiado. Lembrando no próximo acesso.');
+  });
+
+  document.getElementById('btn-fech-gerar').addEventListener('click', async function () {
+    var modal = document.getElementById('modal-fechamento');
+    var data = modal.dataset.data;
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = '⏳ Gerando...';
+    document.getElementById('fech-footer').style.display = 'none';
+
+    var res = document.getElementById('fech-resultado');
+    res.classList.remove('oculto');
+    res.style.cssText = 'padding:10px;border-radius:8px;';
+
+    try {
+      var r = await chamarGas({
+        acao: 'fecharDia', data: data,
+        usuarioId: estado.usuario.id, usuarioNome: estado.usuario.nome,
+        automatico: false
+      });
+      if (r.ok) {
+        _marcarFechamento(data);
+        res.style.background = '#f0fdf4';
+        res.style.color = '#166534';
+        var linkDrive = r.urlDrive && !r.urlDrive.startsWith('Erro')
+          ? ' <a href="' + esc(r.urlDrive) + '" target="_blank" style="color:#15803d">📂 Abrir no Drive</a>' : '';
+        res.innerHTML = '✅ Fechamento do dia ' + esc(_fmtData(data)) + ' gerado com sucesso!' + linkDrive;
+        // oferecer abrir o relatório como HTML separado
+        if (r.html) {
+          var blob = new Blob([r.html], { type: 'text/html' });
+          var url = URL.createObjectURL(blob);
+          res.innerHTML += '<br><a href="' + url + '" target="_blank" style="color:#15803d">🖨️ Abrir para imprimir</a>'
+            + ' &nbsp; <a href="' + url + '" download="Fechamento_' + data + '.html" style="color:#15803d">⬇️ Baixar HTML</a>';
+        }
+      } else {
+        res.style.background = '#fef2f2'; res.style.color = '#991b1b';
+        res.textContent = '❌ Erro: ' + (r.erro || 'Falha ao gerar.');
+        document.getElementById('fech-footer').style.display = 'flex';
+      }
+    } catch (e) {
+      res.style.background = '#fef2f2'; res.style.color = '#991b1b';
+      res.textContent = '❌ Sem conexão. Tente novamente.';
+      document.getElementById('fech-footer').style.display = 'flex';
+    }
+    btn.disabled = false;
+    btn.textContent = '📋 Gerar e salvar';
   });
 
   // ─────────────────────────────

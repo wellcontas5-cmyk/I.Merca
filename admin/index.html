@@ -259,6 +259,26 @@
         </div>
       </div>
       <div class="card" style="max-width:480px;margin-top:16px">
+        <div class="card-header"><h3>🔐 PIN de acesso — "Configurar servidor"</h3></div>
+        <div class="modal-corpo">
+          <p style="font-size:13px;color:var(--texto2);margin-bottom:12px">
+            Este PIN protege o botão "Configurar servidor" na tela de login de cada cliente.<br>
+            Padrão inicial: <strong>1234</strong>. Mude para algo só você sabe.
+          </p>
+          <div class="campo">
+            <label>Novo PIN (mínimo 4 dígitos)</label>
+            <input type="password" id="cfg-pin-novo" inputmode="numeric" maxlength="8" placeholder="••••">
+          </div>
+          <div class="campo">
+            <label>Confirmar PIN</label>
+            <input type="password" id="cfg-pin-conf" inputmode="numeric" maxlength="8" placeholder="••••">
+          </div>
+          <div id="pin-erro" style="display:none;color:var(--vermelho);font-size:13px;margin-bottom:8px"></div>
+          <button class="btn btn-primario" id="btn-salvar-cfg-pin">Salvar PIN</button>
+          <p id="pin-ok" style="display:none;color:var(--verde);font-size:13px;margin-top:8px">✅ PIN atualizado com sucesso!</p>
+        </div>
+      </div>
+      <div class="card" style="max-width:480px;margin-top:16px">
         <div class="card-header"><h3>🔧 Manutenção</h3></div>
         <div class="modal-corpo">
           <button class="btn btn-secundario" id="btn-verificar-inadimp">Verificar inadimplentes (cancelar +67d)</button>
@@ -606,6 +626,10 @@
         '<button class="btn btn-azul" onclick="abrirPagamentoParaCliente(\'' + c.id + '\')">💰 Registrar pagamento</button>' +
         '<button class="btn btn-primario" onclick="salvarDetalhe(\'' + c.id + '\')">Salvar</button>' +
       '</div>' +
+      '<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--borda)">' +
+        '<button class="btn" style="background:#fef2f2;color:var(--vermelho);border:1px solid #fecaca;width:100%;font-size:12px" ' +
+          'onclick="deletarCliente(\'' + c.id + '\',\'' + esc(c.nomeLoja) + '\')">🗑️ Deletar cliente e todos os dados</button>' +
+      '</div>' +
       '<div id="det-erro" class="erro-inline oculto" style="margin-top:8px"></div>';
 
     document.getElementById('modal-detalhe').classList.remove('oculto');
@@ -638,6 +662,20 @@
     if (estado.clientes.length) popularSelectClientes(estado.clientes);
     document.getElementById('pag-cliente-id').value = clienteId;
     document.getElementById('modal-pagamento').classList.remove('oculto');
+  };
+
+  // ─── Deletar cliente (remove planilha + Drive + master) ───
+  window.deletarCliente = async function(clienteId, nomeLoja) {
+    if (!confirm('⚠️ ATENÇÃO!\n\nIsso vai apagar permanentemente:\n• A planilha de dados de "' + nomeLoja + '"\n• A pasta de relatórios no Drive\n• O registro na planilha master\n\nEsta ação NÃO pode ser desfeita.\n\nDigite o nome da loja para confirmar:')) return;
+    var confirmacao = prompt('Digite exatamente: ' + nomeLoja);
+    if (!confirmacao || confirmacao.trim() !== nomeLoja) { toast('Nome incorreto. Operação cancelada.'); return; }
+    fecharModal('modal-detalhe');
+    toast('⏳ Deletando cliente e dados...');
+    try {
+      await chamarAdmin({ acao: 'adminDeletarCliente', clienteId: clienteId });
+      toast('✅ Cliente "' + nomeLoja + '" deletado com sucesso.');
+      carregarClientes();
+    } catch (ex) { toast('❌ ' + ex.message); }
   };
 
   // ─────────────────────────────
@@ -751,6 +789,32 @@
     localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
     estado.url = cfg.url; estado.token = cfg.token;
     toast('✅ Configurações salvas!');
+  });
+
+  // ─────────────────────────────
+  // PIN DE CONFIG
+  // ─────────────────────────────
+  document.getElementById('btn-salvar-cfg-pin').addEventListener('click', async function() {
+    var btn = this;
+    var novo  = document.getElementById('cfg-pin-novo').value.replace(/\D/g,'');
+    var conf  = document.getElementById('cfg-pin-conf').value.replace(/\D/g,'');
+    var erro  = document.getElementById('pin-erro');
+    var ok    = document.getElementById('pin-ok');
+    erro.style.display = 'none'; ok.style.display = 'none';
+    if (novo.length < 4)       { erro.textContent = 'O PIN deve ter no mínimo 4 dígitos.'; erro.style.display = 'block'; return; }
+    if (novo !== conf)         { erro.textContent = 'Os PINs não conferem.'; erro.style.display = 'block'; return; }
+    btn.disabled = true; btn.textContent = 'Salvando...';
+    try {
+      await chamarAdmin({ acao: 'adminSetCfgPin', pin: novo });
+      document.getElementById('cfg-pin-novo').value = '';
+      document.getElementById('cfg-pin-conf').value = '';
+      ok.style.display = 'block';
+      toast('✅ PIN de configuração atualizado!');
+    } catch (ex) {
+      erro.textContent = ex.message;
+      erro.style.display = 'block';
+    }
+    btn.disabled = false; btn.textContent = 'Salvar PIN';
   });
 
   // ─────────────────────────────

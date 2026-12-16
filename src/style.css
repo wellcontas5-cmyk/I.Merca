@@ -62,6 +62,7 @@ input, select, textarea { font: inherit; color: var(--texto); }
 /* ───────── UTILITÁRIOS ───────── */
 .oculto { display: none !important; }
 .oculta { display: none !important; }
+.tela:not(.ativa) { display: none !important; }
 .text-vermelho { color: var(--vermelho); }
 .text-verde { color: var(--verde); }
 
@@ -514,7 +515,9 @@ tbody td { padding: 10px 12px; font-size: 14px; }
 .badge-caixa { background: #dcfce7; color: #15803d; }
 .badge-repositor { background: #f3e8ff; color: #6b21a8; }
 .badge-entregador { background: #ffedd5; color: #9a3412; }
-.tag-baixo { background: var(--vermelho-bg); color: var(--vermelho); padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.tag-baixo    { background: var(--vermelho-bg); color: var(--vermelho); padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.tag-vencido  { background: #450a0a; color: #fca5a5; padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.tag-vencendo { background: var(--amarelo-bg); color: var(--amarelo); padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
 
 /* ───────── RELATÓRIOS ───────── */
 .relatorio-filtros { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }

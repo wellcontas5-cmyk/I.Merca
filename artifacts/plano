@@ -272,3 +272,88 @@ DEPLOY (fazer uma vez)
 5. No console do GAS, rodar: inicializarMaster()
 6. Para cadastrar o primeiro cliente: cadastrarClienteConsole('Nome da Loja', 'padrao', '12.345.678/0001-99')
 7. No app cliente (src/), ir em Configurações e colar URL + token gerado
+
+
+
+---------------------------------------------------------------------------------------------------------------------
+
+
+Revisor rodando em background. Resumo do que foi implementado nesta rodada:
+
+Backend (gas/backend.gs):
+
+Tabs novas em cada loja: UserLogs (login/logout/presença) + Fechamentos (histórico)
+Coluna permissoes na aba Users (JSON array por usuário)
+Rotas: registrarLogin, registrarLogout, fecharDia, getRelatorioFechamento, listarFechamentos
+fecharDia gera HTML completo + salva no Drive em I.Merca — {loja}/{ano}/{mes}/
+horarioFechamento como config da loja (padrão 23:00, configurável)
+Frontend (app.js + index.html):
+
+Botão 📋 no header (visível só para admin/com permissão fechar_dia)
+Modal de fechamento: gera, salva, mostra links para Drive + download HTML + imprimir
+Sync periódico a cada 15 min que também verifica horário de fechamento
+Lógica ao login: se dia anterior não fechado → fecha automático antes de entrar
+Se horário configurado passou hoje → modal aparece para confirmar (ou fecha automático ao reconectar)
+Campo de horário em Configurações: <input type="time"> que persiste no localStorage
+Fluxo do horário configurável:
+
+Admin define 22:30 em Configurações → salva localmente
+Sistema checa a cada 15 min: se hora atual ≥ 22:30 e ainda não fechou → fecha automático
+Se não tinha internet às 22:30 → no próximo acesso com internet, detecta e fecha
+Se mudou o dia sem fechar → fecha o dia anterior automaticamente ao logar
+Aguardando o revisor. Te aviso quando terminar e o que foi corrigido.
+
+O mercadinho da minha irmã, que vai ser o piloto meu, que eu vou fazer essa implantação lá, ele tem o programa Palas, com 2 L's. Você deve conhecer como é que é o funcionamento dele. Ele já tem bastante coisa já cadastrado nesse Palas, né, de mercadoria. Uma das coisas que seria o nosso forte aí é a questão da informação do prazo de validade. Aí o usuário também vai ter que setar esse período, né, se ele quer 5 dias, 10, 15, ou seja, isso aí tem que ser personalizável para ele alertar. Aí ele alerta o cara do setor, o gerente e o dono, né? Ele dá um alerta e esse alerta ele fica lá, sempre que abrir o sistema, ele vai ser a primeira coisa que vai ter que ser notificado, o alerta dos produtos que estão para vencer e depois o usuário, e conforme eles forem dando baixa, né, saída na mercadoria, ele vai automaticamente atualizando o sistema para ir eliminando. Se tipo 5 produtos de um tipo tá para vencer e já vendeu 2, então faltam 3, entendeu? E assim vai indo até completar todo a parte da eliminação dos produtos que estão vendendo, porque esse é um ponto que ela me pediu isso, porque eles não têm, eles têm que ver manualmente isso aí. Então a gente fazendo dessa forma automática vai facilitar demais e evitar perdas, né? Então veja como é que tá esse processo aí, porque isso aí é uma coisa, um diferencial, e eu acredito que o Palas não deve ter isso. Aí você analisa o que o Palas tem para a gente poder implementar e melhorar. A intenção é deixar um sistema bem atualizado, bem moderno e bem melhor, porque ela vai ser o piloto, a gente vai fazer todos os testes, atualizações, melhorias, e conforme for melhorando a gente vai talvez implementar em outros mercadinhos e tal, entendeu? Aí a gente vai ter vários departamentos, vai ter mercadinho, pode ser hortifruti também, pode ser outra gama de açougue, enfim, isso aí vai ser coisas para o futuro. Você pode implementar lá no plano para a gente implementar depois, e sempre atualizando o plano lá para ver o que falta, o que falta para, o que já foi feito, o que falta para fazer.
+Show more
+You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)
+
+Uma outra pergunta, eu vi aqui que você, por exemplo, definiu para 22h30 um exemplo para ele fazer o relatório. Aí ele só vai, tipo, 22h30 não tinha internet. Aí ele só vai fazer o relatório se tiver internet? Isso é obrigatório? Ou ele poderia fazer o relatório, baixar, talvez, local, e depois, quando tivesse o próximo acesso à internet, ele fazer o sincronismo? Ou como que você acha que deveria ser essa parte aí? Porque a gente tem que fechar todas as brechas, né, e deixar muito certo para não ter problema.
+You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)
+
+Agent "Revisor de código I.Merca — fechamento, permissões, sync" failed: Agent terminated early due to an API error: You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo) (error type rate_limit, HTTP 429, request id req_011Ci5epoZrtVAw4aULMbYnb, model sent to the API: claude-sonnet-4-6)
+
+image.png
+1366×768
+uma coiasa tamabme aqui na parte de confi o servidoer coloqeu um pin que so eu vou ter acesso pra evitar que o cliente clique nesa tela por curiosidade
+ai esse pin pode ser generico pra eu acessar qualquer e posso muldalo no meu acesso adim master crie la temamb o campo pra isso
+You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)
+
+eu sai da cona e fui logar novamtne
+🛒
+I.Merca
+I.Merca
+
+E-mail
+admin@mercadinhoamanda.com
+PIN
+••••
+Illegal spreadsheet id or key: COLE_O_ID_DA_PLANILHA_MASTER_AQUI
+Entrar
+⚙️ Configurar servidor
+URL do backend (GAS)
+https://script.google.com/macros/s/AKfycbx0sLqEbERBL50mq5ZfzXBqEUz5V0LS77Jw15xpdlR9njleZKaRRnioKxPT7P1LP53-1Q/exec
+Token do estabelecimento
+804c7785347e4939b191432f2c25166f
+Salvar e continuar
+ele nao salvou locla o acesso 
+recolequei mais nao deu certo veja isso
+deixe ja grvado no navegaro pro proximo acesso pra o uario nao precisar digitar tudo novamente
+Show more
+You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)
+
+🛒
+I.Merca
+Painel Administrativo
+
+URL do backend (GAS)
+https://script.google.com/macros/s/AKfycbx0sLqEbERBL50mq5ZfzXBqEUz5V0LS77Jw15xpdlR9njleZKaRRnioKxPT7P1LP53-1Q/exec
+Token admin
+••••••••••••••••••••••••••••••••••••
+Token admin inválido.
+Entrar
+o meu tambem deu erro 
+o token expira???
+ou e bug
+ai veja isso
+Show more
+You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)
