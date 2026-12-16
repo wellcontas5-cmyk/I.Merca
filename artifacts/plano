@@ -213,10 +213,11 @@ CONFLITO:
   - Nunca deletar sem tombstone (campo `deleted: true + updatedAt`)
   - Servidor (Sheets) é fonte de verdade — local resolve conflito enviando o diff
 
-PASTA REAL NO PC (futuro):
-  - Requer app Electron instalável → Fase 6 ou posterior
-  - Vantagem: pasta visível no explorador, sincronismo total como Google Drive Desktop
-  - Sem isso: comportamento idêntico ao usuário final, só não há pasta visível
+PASTA REAL NO PC: DESCARTADA (decisão 2026-12-16)
+  - Não é necessária. O IndexedDB + Drive backup entrega o mesmo resultado:
+    usuário troca de PC → abre o site → sistema restaura tudo do Drive automaticamente.
+  - A "pasta local" seria só visual — sem valor funcional adicional.
+  - Registrado para não reabrir essa discussão.
 
 REGRAS DO PROJETO
 -----------------
