@@ -383,7 +383,7 @@
   // ─────────────────────────────
   function moeda(v) { return 'R$ ' + parseFloat(v||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
   function dataFmt(s) { if (!s) return '—'; var d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString('pt-BR'); }
-  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
   function diasAteVencimento(dataVenc) {
     if (!dataVenc) return null;
@@ -526,6 +526,7 @@
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Carregando...</td></tr>';
     try {
       var r = await chamarAdmin({ acao: 'adminListarClientes' });
+      if (!r.ok) throw new Error(r.erro || 'Erro ao carregar clientes.');
       estado.clientes = r.clientes;
       renderClientes(r.clientes);
       popularSelectClientes(r.clientes);
@@ -595,9 +596,9 @@
         '<div class="campo"><label>CNPJ</label><input type="text" id="det-cnpj" value="'+esc(c.cnpj||'')+'"></div>' +
       '</div>' +
       '<div class="card" style="margin-top:8px"><div class="card-body" style="padding:12px">' +
-        '<div class="info-row"><span class="info-label">ID</span><span style="font-size:11px;color:var(--texto3)">' + c.id + '</span></div>' +
-        '<div class="info-row"><span class="info-label">Token</span><span style="font-size:11px;color:var(--texto3)">' + (c.token||'—') + '</span></div>' +
-        '<div class="info-row"><span class="info-label">Sheet ID</span><span style="font-size:11px;color:var(--texto3)"><a href="https://docs.google.com/spreadsheets/d/'+c.sheetId+'" target="_blank">Abrir planilha ↗</a></span></div>' +
+        '<div class="info-row"><span class="info-label">ID</span><span style="font-size:11px;color:var(--texto3)">' + esc(c.id) + '</span></div>' +
+        '<div class="info-row"><span class="info-label">Token</span><span style="font-size:11px;color:var(--texto3)">' + esc(c.token||'—') + '</span></div>' +
+        '<div class="info-row"><span class="info-label">Sheet ID</span><span style="font-size:11px;color:var(--texto3)"><a href="https://docs.google.com/spreadsheets/d/'+esc(c.sheetId||'')+'" target="_blank">Abrir planilha ↗</a></span></div>' +
         '<div class="info-row"><span class="info-label">Cadastro</span><span>' + dataFmt(c.criadoEm) + '</span></div>' +
       '</div></div>' +
       '<div class="btn-row" style="margin-top:8px">' +
@@ -686,6 +687,7 @@
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Carregando...</td></tr>';
     try {
       var r = await chamarAdmin({ acao: 'adminGetPagamentos' });
+      if (!r.ok) throw new Error(r.erro || 'Erro ao carregar pagamentos.');
       var filtro = (document.getElementById('filtro-pag-loja').value || '').toLowerCase();
       var lista = r.pagamentos.filter(function(p){ return !filtro || (p.nomeLoja||'').toLowerCase().includes(filtro); });
       if (!lista.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Nenhum pagamento registrado.</td></tr>'; return; }

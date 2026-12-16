@@ -492,7 +492,7 @@
       div.innerHTML =
         '<div class="prod-res-info">' +
           '<div class="prod-res-nome">' + esc(p.nome) + '</div>' +
-          '<div class="prod-res-codigo">' + (p.codigoBarras || '') + ' · ' + (p.categoria || '') + '</div>' +
+          '<div class="prod-res-codigo">' + esc(p.codigoBarras || '') + ' · ' + esc(p.categoria || '') + '</div>' +
           '<div class="prod-res-estoque ' + (estBaixo ? 'prod-estoque-baixo' : '') + '">Estoque: ' + (p.estoque || 0) + ' ' + (p.unidade || 'un') + '</div>' +
         '</div>' +
         '<div class="prod-res-preco">' + moeda(p.precoVenda) + '</div>';
@@ -576,7 +576,7 @@
         div.innerHTML =
           '<div>' +
             '<div class="ci-nome">' + esc(item.nome.length > 28 ? item.nome.substring(0,28)+'…' : item.nome) + '</div>' +
-            '<div class="ci-preco-unit">' + moeda(item.precoUnitario) + '/' + item.unidade + '</div>' +
+            '<div class="ci-preco-unit">' + moeda(item.precoUnitario) + '/' + esc(item.unidade || 'un') + '</div>' +
           '</div>' +
           '<div class="ci-qtd">' +
             '<button class="ci-btn-qtd ci-menos" data-idx="' + idx + '">−</button>' +
