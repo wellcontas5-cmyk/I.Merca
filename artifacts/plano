@@ -195,10 +195,39 @@ CAMADAS DE DADOS:
        - Arquivos: produtos.json, vendas_AAAA-MM.json, funcionarios.json, config.json
        - Exportado pelo GAS a cada sync bem-sucedido (ou agendado)
 
+ESTRATÉGIA DE SYNC — 3 CAMADAS:
+
+  CAMADA 1 — IndexedDB (local, imediato, 0ms)
+    Toda ação do usuário escreve no IndexedDB primeiro.
+    Usuário nunca espera — a tela responde na hora.
+
+  CAMADA 2 — Sheets via GAS (imediato se online / fila se offline)
+    Se online: GAS chamado direto a cada ação → dados no Sheets em ~1-3s
+    Se offline: vai para a fila de sync no IndexedDB
+    Service Worker monitora evento `online` → drena fila automaticamente ao reconectar
+    Polling de segurança: a cada 5 minutos, verifica e drena fila
+    Fechar caixa = checkpoint obrigatório: só fecha se a fila estiver vazia
+
+  CAMADA 3 — Drive backup JSON (atrasado, tolerável)
+    GAS exporta JSON para Drive/{token}/backup/ após cada sync bem-sucedido
+    OU a cada 15 minutos se houver atividade
+    Nunca bloqueia o usuário — roda em background no GAS
+    Backup está no máximo 15 minutos atrás dos Sheets
+
+INDICADOR VISUAL OBRIGATÓRIO:
+  Sempre visível na interface: "● 12 pendentes" ou "✓ sincronizado"
+  Se offline + pendentes → usuário vê e sabe não desligar antes de sincronizar
+
+RISCO RESIDUAL (documentado):
+  Usuário fica offline → faz mudanças → computador quebra antes de reconectar →
+  perda do que estava na fila (IndexedDB some com o PC).
+  Mitigação: indicador visual + checkpoint obrigatório no fechamento de caixa.
+  Dados no Sheets e no Drive estão seguros — só o diff da sessão offline é vulnerável.
+
 FLUXO OFFLINE → ONLINE:
   1. Usuário fica offline → trabalha normalmente (IndexedDB)
-  2. Toda ação vai para a fila de sync (IndexedDB)
-  3. Volta internet → fila sobe para Sheets via GAS
+  2. Toda ação vai para a fila de sync no IndexedDB
+  3. Volta internet → Service Worker detecta → drena fila para Sheets via GAS
   4. GAS aplica registros mais recentes por `updatedAt` (last-write-wins por campo)
   5. GAS exporta snapshot JSON para Drive
 
