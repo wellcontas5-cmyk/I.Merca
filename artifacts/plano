@@ -12,21 +12,23 @@ FEITO
     6 objeções com resposta, como cobrar, NFS-e, checklist
 [x] plano_implementacao.html — (dispensável, o próprio arquivo aqui basta)
 
-MÓDULOS NA PROPOSTA (documentados, falta construir)
-----------------------------------------------------
-[x] Dashboard Admin
-[x] PDV — Ponto de Venda
-[x] Estoque
-[x] Controle de Validade (FIFO)
-[x] Recebimento de Mercadoria
-[x] Frios e Perecíveis
-[x] Ponto de Funcionário
-[x] Chat Interno (+ áudio)
-[x] Relatórios
-[x] Monitor do Sistema
-[x] Configurações
-[x] Personalização Visual
-[x] Feedback e Melhorias
+MÓDULOS NA PROPOSTA — documentados para o cliente (não necessariamente implementados)
+------------------------------------------------------------------------------------
+Nota: [x] aqui = "está na proposta.html". Implementados mesmo = ver FASES abaixo.
+
+[x] Dashboard Admin         → Fase 1 implementado
+[x] PDV — Ponto de Venda    → Fase 1 implementado
+[x] Estoque                 → Fase 1 implementado
+[x] Relatórios              → Fase 1 implementado (relatório de caixa)
+[x] Configurações           → Fase 1 implementado
+[x] Controle de Validade (FIFO) → Fase 2 pendente
+[x] Recebimento de Mercadoria   → Fase 2 pendente
+[x] Frios e Perecíveis          → Fase 2 pendente
+[x] Ponto de Funcionário        → Fase 3 pendente
+[x] Chat Interno (+ áudio)      → Fase 3 pendente
+[x] Monitor do Sistema          → Fase 3 pendente
+[x] Personalização Visual       → Fase 4 pendente
+[x] Feedback e Melhorias        → Fase 4 pendente
 
 ADICIONADO NA PROPOSTA v1.3
 --------------------------
@@ -88,17 +90,28 @@ DECISÕES FECHADAS (2026-12-16)
 
 FASES DE DESENVOLVIMENTO (ordem sugerida)
 -----------------------------------------
-[x] Fase 1 — Base e PDV  (2026-12-16)
-      Repositório GitHub + GitHub Pages
+[x] Fase 1 — Base, PDV e SaaS Admin  (2026-12-16)
+      Repositório GitHub (privado): https://github.com/wellcontas5-cmyk/I.Merca
+      GitHub Pages: /src → app cliente | admin/index.html → painel Wellington (local)
       Google Sheets como banco: Config|Users|Products|Sales|SaleItems|CaixaSessoes|StockMovements
-      Google Apps Script como API (gas/backend.gs)
+      Google Apps Script (SaaS centralizado):
+        - 1 GAS para todos os clientes, token por cliente, 1 planilha por cliente
+        - Inadimplência dinâmica: aviso 1–15d, somente leitura 16–30d, suspenso 30d+, cancelado 67d+
+        - Trial automático (padrão 14 dias)
+        - Billing: adminRegistrarPagamento, adminGetPagamentos, adminExtenderTrial
       Login de 5 perfis (admin, gerente, caixa, repositor, entregador)
-      PDV: busca por código de barras + nome, câmera html5-qrcode, carrinho, desconto, formas de pagamento (dinheiro/débito/crédito/pix/misto), troco
-      Abertura e fechamento de caixa com resumo de diferença
+      PDV: busca por código de barras + nome, câmera html5-qrcode, carrinho, desconto,
+           formas de pagamento (dinheiro/débito/crédito/pix/misto), troco
+      Abertura e fechamento de caixa com resumo e diferença
       Estoque: listagem, busca, filtro por categoria, edição, novo produto, alerta de estoque baixo
       Relatório de caixa diário com top 10 produtos
       Layout mobile-first + tema escuro
-      Offline: fila IndexedDB, cache de produtos, sincronização automática
+      Offline: fila localStorage, cache de produtos, sincronização automática
+      Painel admin Wellington (admin/index.html):
+        - Dashboard MRR, tiles de atenção, inadimplentes, vencendo em 7 dias
+        - Lista de clientes com filtros por status/plano, detalhe e edição
+        - Registro de pagamento (estende vencimento automaticamente)
+        - Manutenção: cancelar contas com +67 dias de atraso
 
 [ ] Fase 2 — Validade FIFO + Recebimento
       Lotes com data de validade
@@ -133,7 +146,7 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
 ARQUIVOS DO PROJETO
 -------------------
 [x] artifacts/proposta.html                              v1.3 — 18 módulos
-[x] artifacts/MercaFácil — Guia para Vender o Sistema.html  v1.0
+[x] artifacts/MercaFácil — Guia para Vender o Sistema.html  v1.0 (nome antigo mantido no arquivo)
 [x] artifacts/plano                                      este arquivo
 [x] src/index.html                                       app cliente — Fase 1
 [x] src/style.css                                        mobile-first + tema escuro
@@ -141,11 +154,31 @@ ARQUIVOS DO PROJETO
 [x] gas/backend.gs                                       GAS SaaS multi-tenant + billing
 [x] admin/index.html                                     painel Wellington — clientes, pagamentos, dashboard MRR
 
+PENDENTE — antes de ir ao ar com clientes reais
+------------------------------------------------
+[ ] Criar planilha master no Google Sheets e preencher MASTER_SHEET_ID no backend.gs
+[ ] Gerar ADMIN_TOKEN e colar no backend.gs
+[ ] Implantar GAS (Implantar > Nova implantação > Web app)
+[ ] Rodar inicializarMaster() no console do GAS
+[ ] Ativar GitHub Pages no repo (Settings > Pages > Branch main > /)
+[ ] Testar fluxo completo: cadastrar cliente → configurar app → login → PDV → venda → relatório
+[ ] Revisar preços dos planos (R$89/159/249) — ajustar se necessário
+[ ] Renomear "MercaFácil — Guia..." para "I.Merca — Guia..." (opcional)
+
+REGRAS DO PROJETO
+-----------------
+- Toda edição ou adição de código HTML/JS → rodar agente revisor no final da rodada
+- Toda mudança no plano de fases → atualizar este arquivo com checks e datas
+- Toda decisão de arquitetura → registrar em DECISÕES FECHADAS com motivo
+
 GITHUB
 ------
 Repo privado: https://github.com/wellcontas5-cmyk/I.Merca
 Branch: main
-GitHub Pages: ativar em Settings > Pages > Branch main > /src para hospedar o app cliente
+GitHub Pages: ativar em Settings > Pages > Deploy from branch > main > / (root)
+              Obs: Pages serve da raiz; o app cliente fica em /src/index.html
+              URL será: https://wellcontas5-cmyk.github.io/I.Merca/src/
+              Para servir da raiz: mover index.html de src/ para raiz (Fase final)
 
 DEPLOY (fazer uma vez)
 ----------------------
