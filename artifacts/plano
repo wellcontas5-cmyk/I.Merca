@@ -1,4 +1,4 @@
-MercaFácil — Plano de trabalho
+I.Merca — Plano de trabalho
 Atualizado: 2026-12-16
 ===============================
 
@@ -68,7 +68,12 @@ ADICIONADO NA PROPOSTA v1.3
 
 DECISÕES FECHADAS (2026-12-16)
 ------------------------------
-[x] Nome: MercaFácil (mantém até o cliente pedir outro)
+[x] Nome: I.Merca (escolhido em 2026-12-16 — família I.*: I Speaking, I.Merca)
+[x] Arquitetura SaaS: 1 GAS centralizado (Wellington) + 1 planilha por cliente
+      Token por cliente → GAS resolve sheetId → dados 100% isolados
+      Admin panel Wellington: admin/index.html (token admin, nunca exposto ao cliente)
+      Inadimplência dinâmica: GAS calcula dias de atraso em cada request (sem cron obrigatório)
+      Trial automático: plano="trial" → vencimento = hoje + N dias (padrão 14)
 [x] Leitor de código de barras: câmera do celular (html5-qrcode) + teclado USB como fallback
       Leitor USB de código de barras emula teclado — funciona sem código extra.
       html5-qrcode acessa câmera via browser, funciona no celular sem app instalado.
@@ -127,10 +132,27 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
 
 ARQUIVOS DO PROJETO
 -------------------
-[x] artifacts/proposta.html                              v1.3
+[x] artifacts/proposta.html                              v1.3 — 18 módulos
 [x] artifacts/MercaFácil — Guia para Vender o Sistema.html  v1.0
 [x] artifacts/plano                                      este arquivo
-[x] src/index.html                                       Fase 1 — SPA completo
-[x] src/style.css                                        Fase 1 — mobile-first + tema escuro
-[x] src/app.js                                           Fase 1 — lógica SPA
-[x] gas/backend.gs                                       Fase 1 — GAS backend completo
+[x] src/index.html                                       app cliente — Fase 1
+[x] src/style.css                                        mobile-first + tema escuro
+[x] src/app.js                                           SPA + token injetado automático
+[x] gas/backend.gs                                       GAS SaaS multi-tenant + billing
+[x] admin/index.html                                     painel Wellington — clientes, pagamentos, dashboard MRR
+
+GITHUB
+------
+Repo privado: https://github.com/wellcontas5-cmyk/I.Merca
+Branch: main
+GitHub Pages: ativar em Settings > Pages > Branch main > /src para hospedar o app cliente
+
+DEPLOY (fazer uma vez)
+----------------------
+1. Abrir gas/backend.gs no Google Apps Script
+2. Preencher MASTER_SHEET_ID e ADMIN_TOKEN (gerar UUID no console: Utilities.getUuid())
+3. Implantar > Nova implantação > Web app > Executar como: Eu > Acesso: Qualquer pessoa
+4. Copiar a URL de implantação
+5. No console do GAS, rodar: inicializarMaster()
+6. Para cadastrar o primeiro cliente: cadastrarClienteConsole('Nome da Loja', 'padrao', '12.345.678/0001-99')
+7. No app cliente (src/), ir em Configurações e colar URL + token gerado
