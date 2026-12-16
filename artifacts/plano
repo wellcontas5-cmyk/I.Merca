@@ -1,0 +1,136 @@
+MercaFácil — Plano de trabalho
+Atualizado: 2026-12-16
+===============================
+
+FEITO
+-----
+[x] proposta.html v1.2 — proposta comercial para o cliente
+    13 módulos clicáveis, 5 tipos de CNPJ, planos R$89/159/249,
+    offline, chat com áudio, feedback, personalização visual, mobile first, FIFO
+[x] Guia Wellington — como vender o sistema
+    CNPJ ME, CNAEs, LGPD, contratos CLUS/SLA/DPA, roteiro de visita 45min,
+    6 objeções com resposta, como cobrar, NFS-e, checklist
+[x] plano_implementacao.html — (dispensável, o próprio arquivo aqui basta)
+
+MÓDULOS NA PROPOSTA (documentados, falta construir)
+----------------------------------------------------
+[x] Dashboard Admin
+[x] PDV — Ponto de Venda
+[x] Estoque
+[x] Controle de Validade (FIFO)
+[x] Recebimento de Mercadoria
+[x] Frios e Perecíveis
+[x] Ponto de Funcionário
+[x] Chat Interno (+ áudio)
+[x] Relatórios
+[x] Monitor do Sistema
+[x] Configurações
+[x] Personalização Visual
+[x] Feedback e Melhorias
+
+ADICIONADO NA PROPOSTA v1.3
+--------------------------
+[x] Trial de módulo
+      Cliente testa um módulo não contratado por 30 ou 60 dias.
+      Admin Master (Wellington) define a duração. Bloqueia automaticamente ao vencer.
+      Notificação 7 dias antes. Somente leitura por 3 dias antes de bloquear.
+
+[x] Entregas / Delivery
+      Pedido de entrega com endereço do cliente, integrado ao PDV.
+      Gerente atribui entregador. Entregador confirma pelo celular saída e entrega.
+      Histórico por endereço — clientes frequentes viram sugestão.
+
+[x] RH Completo — Funcionários
+      Escalas configuráveis: 5x2, 4x3, 12x36, 6x1.
+      Planejamento de férias com calendário da equipe.
+      Solicitação de folga pelo funcionário (aprovação do admin pelo celular).
+      Cadastro de salário base, bonificações (R$ ou %), promoções de cargo.
+      Feriados: quem trabalhou + cálculo de adicional. Alertas de hora extra.
+      Perfil expandido: foto, múltiplos telefones, e-mail, redes sociais
+      (Instagram, Facebook — admin acompanha caso o funcionário falte).
+      Bloqueio imediato ao demitir.
+
+[x] Presença Online e Pausas
+      Admin vê quem está online agora: verde = online, cinza = offline.
+      Tempo online, última ação registrada.
+      Funcionário registra pausa (almoço, café, emergência).
+      Pausa longa gera alerta automático ao gerente.
+
+[x] Contrato Cliente e Pagamentos
+      Template de contrato no sistema — admin preenche dados, gera PDF.
+      Bloqueio por inadimplência:
+        +7 dias: aviso diário
+        +15 dias: módulos premium viram somente leitura
+        +30 dias: acesso suspenso (dados preservados por +30 dias)
+        +60 dias: dados marcados para exclusão em 7 dias
+        +67 dias: dados excluídos
+      Reativação com um clique quando pagar.
+
+DECISÕES FECHADAS (2026-12-16)
+------------------------------
+[x] Nome: MercaFácil (mantém até o cliente pedir outro)
+[x] Leitor de código de barras: câmera do celular (html5-qrcode) + teclado USB como fallback
+      Leitor USB de código de barras emula teclado — funciona sem código extra.
+      html5-qrcode acessa câmera via browser, funciona no celular sem app instalado.
+[x] Google Sheets: um arquivo por cliente
+      Melhor isolamento, fácil de dar acesso de suporte, mais simples de migrar.
+      Estrutura: Config | Users | Products | Sales | SaleItems | StockMovements
+[x] Chat com áudio: base64 inline na aba Messages do Sheets (Fase 3)
+      Limite de ~40KB por mensagem de áudio (≈5s). Suficiente para recados rápidos.
+      Se precisar mais, migrar para Drive upload — sem mudar a API.
+[x] Offline: IndexedDB local, fila de sync automática; aviso ao atingir 500 vendas pendentes
+[x] NF-e: parceiro SaaS NFE.io (Fase 5) — sem integração direta com SEFAZ
+
+FASES DE DESENVOLVIMENTO (ordem sugerida)
+-----------------------------------------
+[x] Fase 1 — Base e PDV  (2026-12-16)
+      Repositório GitHub + GitHub Pages
+      Google Sheets como banco: Config|Users|Products|Sales|SaleItems|CaixaSessoes|StockMovements
+      Google Apps Script como API (gas/backend.gs)
+      Login de 5 perfis (admin, gerente, caixa, repositor, entregador)
+      PDV: busca por código de barras + nome, câmera html5-qrcode, carrinho, desconto, formas de pagamento (dinheiro/débito/crédito/pix/misto), troco
+      Abertura e fechamento de caixa com resumo de diferença
+      Estoque: listagem, busca, filtro por categoria, edição, novo produto, alerta de estoque baixo
+      Relatório de caixa diário com top 10 produtos
+      Layout mobile-first + tema escuro
+      Offline: fila IndexedDB, cache de produtos, sincronização automática
+
+[ ] Fase 2 — Validade FIFO + Recebimento
+      Lotes com data de validade
+      Algoritmo FIFO
+      Alertas 15/10/5 dias
+      Tarefa de rodízio
+      Recebimento com conferência de NF
+      Frios separado
+
+[ ] Fase 3 — Ponto, Chat, Relatórios
+      Ponto: entrada/saída/pausa com login
+      Presença online
+      Chat: DM + canal de setor + global + áudio
+      Relatórios avançados
+      Monitor do sistema
+
+[ ] Fase 4 — RH, Offline, Personalização
+      RH completo: escalas, férias, folgas, salário, bônus
+      Offline: IndexedDB + sync + resolução de conflitos
+      Personalização visual: tema, cor, logo
+      Feedback por setor
+      Trial de módulo
+      Contrato + inadimplência
+
+[ ] Fase 5 — Entregas, NF-e, Integrações
+      Delivery
+      NF-e / NFC-e
+      Integração TEF
+      Importação de catálogo externo
+      Impressão de cupom (impressora térmica bluetooth)
+
+ARQUIVOS DO PROJETO
+-------------------
+[x] artifacts/proposta.html                              v1.3
+[x] artifacts/MercaFácil — Guia para Vender o Sistema.html  v1.0
+[x] artifacts/plano                                      este arquivo
+[x] src/index.html                                       Fase 1 — SPA completo
+[x] src/style.css                                        Fase 1 — mobile-first + tema escuro
+[x] src/app.js                                           Fase 1 — lógica SPA
+[x] gas/backend.gs                                       Fase 1 — GAS backend completo

@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I.Merca — Admin</title>
+<style>
+  :root {
+    --verde: #16a34a; --verde2: #15803d; --vermelho: #dc2626;
+    --azul: #2563eb; --laranja: #ea580c; --amarelo: #ca8a04;
+    --bg: #f1f5f9; --card: #fff; --borda: #e2e8f0;
+    --texto: #0f172a; --texto2: #64748b; --texto3: #94a3b8;
+    --sombra: 0 1px 4px rgba(0,0,0,.1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--texto); font-size: 14px; }
+
+  /* ── Layout ── */
+  #header {
+    background: var(--verde); color: #fff; padding: 0 20px;
+    display: flex; align-items: center; gap: 12px; height: 56px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  #header h1 { font-size: 18px; font-weight: 700; flex: 1; }
+  #header small { font-size: 12px; opacity: .75; }
+  #header .btn-sair { background: rgba(255,255,255,.2); border: none; color: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  #header .btn-sair:hover { background: rgba(255,255,255,.35); }
+
+  #nav { background: var(--card); border-bottom: 1px solid var(--borda); display: flex; gap: 2px; padding: 0 12px; overflow-x: auto; }
+  .nav-btn {
+    padding: 12px 16px; background: none; border: none; cursor: pointer;
+    color: var(--texto2); font-size: 13px; font-weight: 500; white-space: nowrap;
+    border-bottom: 3px solid transparent; transition: .15s;
+  }
+  .nav-btn.ativo { color: var(--verde); border-bottom-color: var(--verde); }
+  .nav-btn:hover:not(.ativo) { color: var(--texto); background: var(--bg); }
+
+  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+
+  /* ── Telas ── */
+  .tela { display: none; }
+  .tela.ativa { display: block; }
+
+  /* ── Cards / tiles ── */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .tile {
+    background: var(--card); border-radius: 10px; padding: 18px 16px;
+    box-shadow: var(--sombra); border-left: 4px solid var(--verde);
+  }
+  .tile.red  { border-left-color: var(--vermelho); }
+  .tile.blue { border-left-color: var(--azul); }
+  .tile.orange { border-left-color: var(--laranja); }
+  .tile-label { font-size: 12px; color: var(--texto2); margin-bottom: 6px; }
+  .tile-valor { font-size: 24px; font-weight: 700; }
+  .tile-sub { font-size: 11px; color: var(--texto3); margin-top: 4px; }
+
+  /* ── Tabela ── */
+  .card { background: var(--card); border-radius: 10px; box-shadow: var(--sombra); overflow: hidden; }
+  .card-header { padding: 14px 18px; border-bottom: 1px solid var(--borda); display: flex; align-items: center; gap: 10px; }
+  .card-header h3 { font-size: 15px; flex: 1; }
+  .card-body { padding: 0; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 10px 14px; font-size: 11px; color: var(--texto2); background: var(--bg); font-weight: 600; white-space: nowrap; }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--borda); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+
+  /* ── Badges ── */
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge-verde   { background: #dcfce7; color: #15803d; }
+  .badge-vermelho{ background: #fee2e2; color: #b91c1c; }
+  .badge-cinza   { background: #f1f5f9; color: #64748b; }
+  .badge-laranja { background: #fff7ed; color: #c2410c; }
+  .badge-amarelo { background: #fef9c3; color: #854d0e; }
+
+  /* ── Formulários / modais ── */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 200; }
+  .modal-overlay.oculto { display: none; }
+  .modal { background: var(--card); border-radius: 12px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+  .modal-header { padding: 16px 18px; border-bottom: 1px solid var(--borda); display: flex; align-items: center; }
+  .modal-header h3 { flex: 1; font-size: 16px; }
+  .modal-corpo { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .campo label { display: block; font-size: 12px; font-weight: 600; color: var(--texto2); margin-bottom: 5px; }
+  .campo input, .campo select, .campo textarea {
+    width: 100%; padding: 9px 12px; border: 1px solid var(--borda);
+    border-radius: 7px; font-size: 14px; color: var(--texto); background: var(--card);
+  }
+  .campo input:focus, .campo select:focus { outline: none; border-color: var(--verde); }
+  .campo small { color: var(--texto3); font-size: 11px; margin-top: 3px; display: block; }
+
+  .btn-row { display: flex; gap: 10px; justify-content: flex-end; }
+  .btn { padding: 9px 20px; border-radius: 8px; border: none; cursor: pointer; font-size: 14px; font-weight: 600; }
+  .btn-primario { background: var(--verde); color: #fff; }
+  .btn-primario:hover { background: var(--verde2); }
+  .btn-perigo { background: var(--vermelho); color: #fff; }
+  .btn-perigo:hover { background: #b91c1c; }
+  .btn-secundario { background: var(--borda); color: var(--texto); }
+  .btn-secundario:hover { background: #cbd5e1; }
+  .btn-azul { background: var(--azul); color: #fff; }
+  .btn-azul:hover { background: #1d4ed8; }
+  .btn-sm { padding: 5px 12px; font-size: 12px; border-radius: 6px; border: 1px solid var(--borda); background: var(--card); cursor: pointer; color: var(--texto); }
+  .btn-sm:hover { background: var(--bg); }
+
+  /* ── Toast ── */
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1e293b; color: #fff; padding: 10px 20px; border-radius: 8px; font-size: 13px; z-index: 999; transition: opacity .3s; }
+  #toast.oculto { opacity: 0; pointer-events: none; }
+
+  /* ── Login ── */
+  #tela-login { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #15803d 0%, #166534 100%); }
+  .login-card { background: #fff; border-radius: 16px; padding: 36px 32px; width: 100%; max-width: 360px; box-shadow: 0 8px 32px rgba(0,0,0,.2); }
+  .login-logo { font-size: 40px; text-align: center; margin-bottom: 8px; }
+  .login-titulo { font-size: 22px; font-weight: 800; text-align: center; color: var(--verde); margin-bottom: 4px; }
+  .login-sub { font-size: 13px; color: var(--texto3); text-align: center; margin-bottom: 24px; }
+  .erro-inline { color: var(--vermelho); font-size: 13px; padding: 8px 12px; background: #fee2e2; border-radius: 7px; }
+  .oculto { display: none !important; }
+
+  /* ── Detalhe cliente ── */
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--borda); font-size: 13px; }
+  .info-row:last-child { border-bottom: none; }
+  .info-label { color: var(--texto2); }
+  .alerta-inadimplente { background: #fee2e2; border-left: 4px solid var(--vermelho); padding: 12px 14px; border-radius: 8px; color: #991b1b; font-size: 13px; margin-bottom: 16px; }
+  .alerta-vencendo { background: #fff7ed; border-left: 4px solid var(--laranja); padding: 12px 14px; border-radius: 8px; color: #9a3412; font-size: 13px; margin-bottom: 16px; }
+
+  /* ── Filtros ── */
+  .filtros { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .filtros input, .filtros select { padding: 8px 12px; border: 1px solid var(--borda); border-radius: 7px; font-size: 13px; background: var(--card); }
+  .filtros input { flex: 1; min-width: 180px; }
+
+  @media (max-width: 600px) {
+    main { padding: 12px; }
+    .detail-grid { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ======================== LOGIN ======================== -->
+<div id="tela-login">
+  <div class="login-card">
+    <div class="login-logo">🛒</div>
+    <h1 class="login-titulo">I.Merca</h1>
+    <p class="login-sub">Painel Administrativo</p>
+    <form id="form-login" autocomplete="off" style="display:flex;flex-direction:column;gap:14px">
+      <div class="campo">
+        <label>URL do backend (GAS)</label>
+        <input type="url" id="login-url" placeholder="https://script.google.com/macros/s/..." required>
+      </div>
+      <div class="campo">
+        <label>Token admin</label>
+        <input type="password" id="login-token" placeholder="Token secreto" required>
+      </div>
+      <div id="login-erro" class="erro-inline oculto"></div>
+      <button type="submit" class="btn btn-primario" id="btn-entrar" style="width:100%">Entrar</button>
+    </form>
+  </div>
+</div>
+
+<!-- ======================== APP ======================== -->
+<div id="app" class="oculto">
+  <div id="header">
+    <h1>🛒 I.Merca Admin</h1>
+    <small id="header-sub">painel Wellington</small>
+    <button class="btn-sair" id="btn-sair">Sair</button>
+  </div>
+  <nav id="nav">
+    <button class="nav-btn ativo" data-tela="dashboard">📊 Dashboard</button>
+    <button class="nav-btn" data-tela="clientes">🏪 Clientes</button>
+    <button class="nav-btn" data-tela="pagamentos">💰 Pagamentos</button>
+    <button class="nav-btn" data-tela="config">⚙️ Config</button>
+  </nav>
+  <main>
+
+    <!-- ── DASHBOARD ── -->
+    <div id="tela-dashboard" class="tela ativa">
+      <div class="tiles" id="dash-tiles">
+        <div class="tile"><div class="tile-label">Total clientes</div><div class="tile-valor" id="d-total">—</div></div>
+        <div class="tile"><div class="tile-label">Ativos</div><div class="tile-valor" id="d-ativos">—</div></div>
+        <div class="tile red"><div class="tile-label">Bloqueados</div><div class="tile-valor" id="d-bloqueados">—</div></div>
+        <div class="tile blue"><div class="tile-label">MRR estimado</div><div class="tile-valor" id="d-mrr">—</div></div>
+        <div class="tile orange"><div class="tile-label">Inadimplentes</div><div class="tile-valor" id="d-inadimp">—</div></div>
+        <div class="tile orange"><div class="tile-label">Vencendo em 7d</div><div class="tile-valor" id="d-vencendo">—</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>⚠️ Clientes que precisam de atenção</h3></div>
+        <div class="card-body">
+          <table>
+            <thead><tr><th>Loja</th><th>Plano</th><th>Vencimento</th><th>Situação</th><th>Ação</th></tr></thead>
+            <tbody id="dash-atencao-lista"><tr><td colspan="5" style="text-align:center;color:var(--texto3);padding:20px">Carregando...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── CLIENTES ── -->
+    <div id="tela-clientes" class="tela">
+      <div class="filtros">
+        <input type="text" id="filtro-busca" placeholder="Buscar por nome...">
+        <select id="filtro-status">
+          <option value="">Todos os status</option>
+          <option value="ativo">Ativo</option>
+          <option value="bloqueado">Bloqueado</option>
+          <option value="inativo">Inativo</option>
+          <option value="cancelado">Cancelado</option>
+        </select>
+        <select id="filtro-plano">
+          <option value="">Todos os planos</option>
+          <option value="basico">Básico</option>
+          <option value="padrao">Padrão</option>
+          <option value="completo">Completo</option>
+          <option value="trial">Trial</option>
+        </select>
+        <button class="btn btn-primario" id="btn-novo-cliente">+ Novo cliente</button>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <table>
+            <thead><tr><th>Loja</th><th>CNPJ</th><th>Plano</th><th>Status</th><th>Vencimento</th><th>Cadastro</th><th>Ações</th></tr></thead>
+            <tbody id="clientes-lista"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PAGAMENTOS ── -->
+    <div id="tela-pagamentos" class="tela">
+      <div class="filtros">
+        <input type="text" id="filtro-pag-loja" placeholder="Filtrar por loja...">
+        <button class="btn btn-primario" id="btn-novo-pagamento">+ Registrar pagamento</button>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <table>
+            <thead><tr><th>Data</th><th>Loja</th><th>Plano</th><th>Valor</th><th>Meses</th><th>Novo venc.</th><th>Método</th></tr></thead>
+            <tbody id="pagamentos-lista"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── CONFIG ── -->
+    <div id="tela-config" class="tela">
+      <div class="card" style="max-width:480px">
+        <div class="card-header"><h3>Configurações do painel</h3></div>
+        <div class="modal-corpo">
+          <div class="campo">
+            <label>URL do backend (GAS)</label>
+            <input type="url" id="cfg-url">
+          </div>
+          <div class="campo">
+            <label>Token admin</label>
+            <input type="password" id="cfg-token">
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primario" id="btn-salvar-cfg">Salvar</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="max-width:480px;margin-top:16px">
+        <div class="card-header"><h3>🔧 Manutenção</h3></div>
+        <div class="modal-corpo">
+          <button class="btn btn-secundario" id="btn-verificar-inadimp">Verificar inadimplentes (cancelar +67d)</button>
+          <p id="manutencao-resultado" style="font-size:13px;color:var(--texto2)"></p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ======================== MODAIS ======================== -->
+
+<!-- Modal: Novo cliente -->
+<div id="modal-cliente" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-cliente-titulo">🏪 Novo cliente</h3>
+      <button class="btn-sm" onclick="fecharModal('modal-cliente')">✕</button>
+    </div>
+    <div class="modal-corpo" id="modal-cliente-corpo">
+      <div class="campo"><label>Nome da loja *</label><input type="text" id="nc-nome"></div>
+      <div class="campo">
+        <label>Plano *</label>
+        <select id="nc-plano">
+          <option value="trial">Trial (14 dias grátis)</option>
+          <option value="basico">Básico — R$ 89/mês</option>
+          <option value="padrao" selected>Padrão — R$ 159/mês</option>
+          <option value="completo">Completo — R$ 249/mês</option>
+        </select>
+      </div>
+      <div class="campo"><label>CNPJ ou CPF</label><input type="text" id="nc-cnpj" inputmode="numeric"></div>
+      <div class="campo">
+        <label>Dias de trial</label>
+        <input type="number" id="nc-trial-dias" value="14" min="1" max="90">
+        <small>Usado somente se plano = Trial</small>
+      </div>
+      <div class="campo">
+        <label>Data de vencimento (pagantes)</label>
+        <input type="date" id="nc-vencimento">
+        <small>Deixe em branco para trial — calculado automaticamente</small>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secundario" onclick="fecharModal('modal-cliente')">Cancelar</button>
+        <button class="btn btn-primario" id="btn-salvar-cliente">Cadastrar</button>
+      </div>
+      <div id="nc-erro" class="erro-inline oculto"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Detalhe/editar cliente -->
+<div id="modal-detalhe" class="modal-overlay oculto">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-header">
+      <h3 id="det-titulo">Detalhe do cliente</h3>
+      <button class="btn-sm" onclick="fecharModal('modal-detalhe')">✕</button>
+    </div>
+    <div class="modal-corpo" id="modal-detalhe-corpo"></div>
+  </div>
+</div>
+
+<!-- Modal: Registrar pagamento -->
+<div id="modal-pagamento" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>💰 Registrar pagamento</h3>
+      <button class="btn-sm" onclick="fecharModal('modal-pagamento')">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campo">
+        <label>Cliente *</label>
+        <select id="pag-cliente-id"></select>
+      </div>
+      <div class="campo"><label>Valor pago (R$) *</label><input type="number" id="pag-valor" min="1" step="0.01" placeholder="159.00"></div>
+      <div class="campo"><label>Meses pagos *</label><input type="number" id="pag-meses" value="1" min="1" max="12"></div>
+      <div class="campo">
+        <label>Método</label>
+        <select id="pag-metodo">
+          <option value="pix">Pix</option>
+          <option value="boleto">Boleto</option>
+          <option value="cartao">Cartão</option>
+          <option value="dinheiro">Dinheiro</option>
+          <option value="manual">Manual</option>
+        </select>
+      </div>
+      <div class="campo"><label>Observação</label><input type="text" id="pag-obs" placeholder="Opcional"></div>
+      <div class="btn-row">
+        <button class="btn btn-secundario" onclick="fecharModal('modal-pagamento')">Cancelar</button>
+        <button class="btn btn-primario" id="btn-salvar-pagamento">Registrar</button>
+      </div>
+      <div id="pag-erro" class="erro-inline oculto"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="oculto"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var CFG_KEY = 'imerca_admin_cfg';
+  var estado = { url: '', token: '', clientes: [] };
+
+  // ─────────────────────────────
+  // API
+  // ─────────────────────────────
+  async function chamarAdmin(params) {
+    var payload = Object.assign({ adminToken: estado.token }, params);
+    var resp = await fetch(estado.url, {
+      method: 'POST', body: JSON.stringify(payload), redirect: 'follow'
+    });
+    if (!resp.ok) throw new Error('Erro de rede: ' + resp.status);
+    var json = await resp.json();
+    if (!json.ok) throw new Error(json.erro || 'Erro desconhecido');
+    return json;
+  }
+
+  // ─────────────────────────────
+  // FORMATAÇÃO
+  // ─────────────────────────────
+  function moeda(v) { return 'R$ ' + parseFloat(v||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
+  function dataFmt(s) { if (!s) return '—'; var d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString('pt-BR'); }
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function diasAteVencimento(dataVenc) {
+    if (!dataVenc) return null;
+    var v = new Date(dataVenc); var hoje = new Date();
+    return Math.ceil((v - hoje) / 86400000);
+  }
+
+  function badgeStatus(s, diasVenc) {
+    if (s === 'bloqueado') return '<span class="badge badge-vermelho">Bloqueado</span>';
+    if (s === 'cancelado') return '<span class="badge badge-cinza">Cancelado</span>';
+    if (s === 'inativo')   return '<span class="badge badge-cinza">Inativo</span>';
+    if (diasVenc !== null && diasVenc < 0) {
+      var d = Math.abs(diasVenc);
+      if (d > 30) return '<span class="badge badge-vermelho">Suspenso ('+d+'d)</span>';
+      if (d >= 16) return '<span class="badge badge-laranja">Leitura ('+d+'d)</span>';
+      return '<span class="badge badge-amarelo">Atrasado ('+d+'d)</span>';
+    }
+    if (diasVenc !== null && diasVenc <= 7) return '<span class="badge badge-amarelo">Vence em '+diasVenc+'d</span>';
+    return '<span class="badge badge-verde">Ativo</span>';
+  }
+
+  // ─────────────────────────────
+  // TOAST
+  // ─────────────────────────────
+  var _tt = null;
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg; el.classList.remove('oculto');
+    clearTimeout(_tt);
+    _tt = setTimeout(function(){ el.classList.add('oculto'); }, 3500);
+  }
+
+  // ─────────────────────────────
+  // MODAIS
+  // ─────────────────────────────
+  window.fecharModal = function(id) { document.getElementById(id).classList.add('oculto'); };
+  document.querySelectorAll('.modal-overlay').forEach(function(ov) {
+    ov.addEventListener('click', function(e) { if (e.target === ov) ov.classList.add('oculto'); });
+  });
+
+  // ─────────────────────────────
+  // NAV
+  // ─────────────────────────────
+  document.querySelectorAll('.nav-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.nav-btn').forEach(function(b){ b.classList.remove('ativo'); });
+      document.querySelectorAll('.tela').forEach(function(t){ t.classList.remove('ativa'); });
+      btn.classList.add('ativo');
+      var tela = document.getElementById('tela-' + btn.dataset.tela);
+      if (tela) tela.classList.add('ativa');
+      if (btn.dataset.tela === 'dashboard') carregarDashboard();
+      if (btn.dataset.tela === 'clientes')  carregarClientes();
+      if (btn.dataset.tela === 'pagamentos') carregarPagamentos();
+    });
+  });
+
+  // ─────────────────────────────
+  // LOGIN
+  // ─────────────────────────────
+  var cfgSalvo = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+  if (cfgSalvo.url) document.getElementById('login-url').value = cfgSalvo.url;
+  if (cfgSalvo.token) document.getElementById('login-token').value = cfgSalvo.token;
+
+  document.getElementById('form-login').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    var url   = document.getElementById('login-url').value.trim();
+    var token = document.getElementById('login-token').value.trim();
+    var erro  = document.getElementById('login-erro');
+    var btn   = document.getElementById('btn-entrar');
+    erro.classList.add('oculto'); btn.disabled = true; btn.textContent = 'Verificando...';
+    estado.url = url; estado.token = token;
+    try {
+      await chamarAdmin({ acao: 'adminGetDashboard' });
+      localStorage.setItem(CFG_KEY, JSON.stringify({ url: url, token: token }));
+      document.getElementById('tela-login').classList.add('oculto');
+      document.getElementById('app').classList.remove('oculto');
+      carregarDashboard();
+    } catch (ex) {
+      erro.textContent = ex.message || 'Credenciais inválidas.';
+      erro.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Entrar';
+  });
+
+  document.getElementById('btn-sair').addEventListener('click', function() {
+    if (!confirm('Sair do painel admin?')) return;
+    document.getElementById('app').classList.add('oculto');
+    document.getElementById('tela-login').classList.remove('oculto');
+  });
+
+  // ─────────────────────────────
+  // DASHBOARD
+  // ─────────────────────────────
+  async function carregarDashboard() {
+    try {
+      var r = await chamarAdmin({ acao: 'adminGetDashboard' });
+      document.getElementById('d-total').textContent   = r.total;
+      document.getElementById('d-ativos').textContent  = r.ativos;
+      document.getElementById('d-bloqueados').textContent = r.bloqueados;
+      document.getElementById('d-mrr').textContent = moeda(r.mrrEstimado);
+
+      // buscar lista completa para calcular inadimplentes e vencendo
+      var rc = await chamarAdmin({ acao: 'adminListarClientes' });
+      estado.clientes = rc.clientes;
+      var hoje = new Date();
+      var inadimp = 0, vencendo = 0;
+      var atencao = [];
+      rc.clientes.forEach(function(c) {
+        var dias = diasAteVencimento(c.dataVencimento);
+        if (c.status === 'ativo' && dias !== null && dias < 0) inadimp++;
+        if (c.status === 'ativo' && dias !== null && dias >= 0 && dias <= 7) vencendo++;
+        if (c.status === 'bloqueado' || (c.status === 'ativo' && dias !== null && dias < 7)) atencao.push(c);
+      });
+      document.getElementById('d-inadimp').textContent  = inadimp;
+      document.getElementById('d-vencendo').textContent = vencendo;
+      renderAtencao(atencao);
+    } catch (ex) { toast('❌ ' + ex.message); }
+  }
+
+  function renderAtencao(lista) {
+    var tbody = document.getElementById('dash-atencao-lista');
+    if (!lista.length) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--texto3);padding:16px">Nenhum cliente precisa de atenção 🎉</td></tr>'; return; }
+    tbody.innerHTML = lista.map(function(c) {
+      var dias = diasAteVencimento(c.dataVencimento);
+      return '<tr>' +
+        '<td><strong>' + esc(c.nomeLoja) + '</strong></td>' +
+        '<td>' + esc(c.plano) + '</td>' +
+        '<td>' + dataFmt(c.dataVencimento) + '</td>' +
+        '<td>' + badgeStatus(c.status, dias) + '</td>' +
+        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + c.id + '\')">Ver</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  // ─────────────────────────────
+  // CLIENTES
+  // ─────────────────────────────
+  async function carregarClientes() {
+    var tbody = document.getElementById('clientes-lista');
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Carregando...</td></tr>';
+    try {
+      var r = await chamarAdmin({ acao: 'adminListarClientes' });
+      estado.clientes = r.clientes;
+      renderClientes(r.clientes);
+      popularSelectClientes(r.clientes);
+    } catch (ex) { toast('❌ ' + ex.message); }
+  }
+
+  function renderClientes(lista) {
+    var busca  = (document.getElementById('filtro-busca').value || '').toLowerCase();
+    var status = document.getElementById('filtro-status').value;
+    var plano  = document.getElementById('filtro-plano').value;
+    var filtrado = lista.filter(function(c) {
+      return (!busca  || c.nomeLoja.toLowerCase().includes(busca)) &&
+             (!status || c.status === status) &&
+             (!plano  || c.plano  === plano);
+    });
+    var tbody = document.getElementById('clientes-lista');
+    if (!filtrado.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Nenhum cliente encontrado.</td></tr>'; return; }
+    tbody.innerHTML = filtrado.map(function(c) {
+      var dias = diasAteVencimento(c.dataVencimento);
+      return '<tr>' +
+        '<td><strong>' + esc(c.nomeLoja) + '</strong></td>' +
+        '<td>' + esc(c.cnpj || '—') + '</td>' +
+        '<td><span class="badge badge-cinza">' + esc(c.plano) + '</span></td>' +
+        '<td>' + badgeStatus(c.status, dias) + '</td>' +
+        '<td>' + dataFmt(c.dataVencimento) + '</td>' +
+        '<td>' + dataFmt(c.criadoEm) + '</td>' +
+        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + c.id + '\')">Ver</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  ['filtro-busca','filtro-status','filtro-plano'].forEach(function(id) {
+    document.getElementById(id).addEventListener('input', function() { renderClientes(estado.clientes); });
+  });
+
+  function popularSelectClientes(lista) {
+    var sel = document.getElementById('pag-cliente-id');
+    sel.innerHTML = lista.filter(function(c){ return c.status !== 'cancelado'; }).map(function(c) {
+      return '<option value="' + c.id + '">' + esc(c.nomeLoja) + ' (' + c.plano + ')</option>';
+    }).join('');
+  }
+
+  // ─────────────────────────────
+  // DETALHE CLIENTE
+  // ─────────────────────────────
+  window.abrirDetalhe = function(clienteId) {
+    var c = estado.clientes.find(function(x){ return x.id === clienteId; });
+    if (!c) { toast('Cliente não encontrado.'); return; }
+    var dias = diasAteVencimento(c.dataVencimento);
+    var alerta = '';
+    if (c.status === 'ativo' && dias !== null && dias < 0)  alerta = '<div class="alerta-inadimplente">⚠️ Inadimplente há ' + Math.abs(dias) + ' dia(s).</div>';
+    if (c.status === 'ativo' && dias !== null && dias <= 7 && dias >= 0) alerta = '<div class="alerta-vencendo">⏰ Vence em ' + dias + ' dia(s).</div>';
+
+    document.getElementById('det-titulo').textContent = c.nomeLoja;
+    document.getElementById('modal-detalhe-corpo').innerHTML =
+      alerta +
+      '<div class="detail-grid">' +
+        '<div class="campo"><label>Plano</label>' +
+          '<select id="det-plano">' +
+            ['trial','basico','padrao','completo'].map(function(p){ return '<option value="'+p+'"'+(c.plano===p?' selected':'')+'>'+p+'</option>'; }).join('') +
+          '</select></div>' +
+        '<div class="campo"><label>Status</label>' +
+          '<select id="det-status">' +
+            ['ativo','bloqueado','inativo','cancelado'].map(function(s){ return '<option value="'+s+'"'+(c.status===s?' selected':'')+'>'+s+'</option>'; }).join('') +
+          '</select></div>' +
+        '<div class="campo"><label>Vencimento</label><input type="date" id="det-vencimento" value="'+(c.dataVencimento?c.dataVencimento.split('T')[0]:'')+'"></div>' +
+        '<div class="campo"><label>CNPJ</label><input type="text" id="det-cnpj" value="'+esc(c.cnpj||'')+'"></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:8px"><div class="card-body" style="padding:12px">' +
+        '<div class="info-row"><span class="info-label">ID</span><span style="font-size:11px;color:var(--texto3)">' + c.id + '</span></div>' +
+        '<div class="info-row"><span class="info-label">Token</span><span style="font-size:11px;color:var(--texto3)">' + (c.token||'—') + '</span></div>' +
+        '<div class="info-row"><span class="info-label">Sheet ID</span><span style="font-size:11px;color:var(--texto3)"><a href="https://docs.google.com/spreadsheets/d/'+c.sheetId+'" target="_blank">Abrir planilha ↗</a></span></div>' +
+        '<div class="info-row"><span class="info-label">Cadastro</span><span>' + dataFmt(c.criadoEm) + '</span></div>' +
+      '</div></div>' +
+      '<div class="btn-row" style="margin-top:8px">' +
+        '<button class="btn btn-secundario" onclick="fecharModal(\'modal-detalhe\')">Cancelar</button>' +
+        '<button class="btn btn-azul" onclick="abrirPagamentoParaCliente(\'' + c.id + '\')">💰 Registrar pagamento</button>' +
+        '<button class="btn btn-primario" onclick="salvarDetalhe(\'' + c.id + '\')">Salvar</button>' +
+      '</div>' +
+      '<div id="det-erro" class="erro-inline oculto" style="margin-top:8px"></div>';
+
+    document.getElementById('modal-detalhe').classList.remove('oculto');
+  };
+
+  window.salvarDetalhe = async function(clienteId) {
+    var btn = document.querySelector('#modal-detalhe .btn-primario');
+    btn.disabled = true; btn.textContent = 'Salvando...';
+    try {
+      await chamarAdmin({
+        acao: 'adminAtualizarCliente',
+        clienteId: clienteId,
+        plano:   document.getElementById('det-plano').value,
+        status:  document.getElementById('det-status').value,
+        dataVencimento: document.getElementById('det-vencimento').value,
+        cnpj:    document.getElementById('det-cnpj').value
+      });
+      toast('✅ Cliente atualizado!');
+      fecharModal('modal-detalhe');
+      carregarClientes();
+    } catch (ex) {
+      document.getElementById('det-erro').textContent = ex.message;
+      document.getElementById('det-erro').classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Salvar';
+  };
+
+  window.abrirPagamentoParaCliente = function(clienteId) {
+    fecharModal('modal-detalhe');
+    if (estado.clientes.length) popularSelectClientes(estado.clientes);
+    document.getElementById('pag-cliente-id').value = clienteId;
+    document.getElementById('modal-pagamento').classList.remove('oculto');
+  };
+
+  // ─────────────────────────────
+  // NOVO CLIENTE
+  // ─────────────────────────────
+  document.getElementById('btn-novo-cliente').addEventListener('click', function() {
+    document.getElementById('modal-cliente-titulo').textContent = '🏪 Novo cliente';
+    document.getElementById('nc-nome').value = '';
+    document.getElementById('nc-cnpj').value = '';
+    document.getElementById('nc-vencimento').value = '';
+    document.getElementById('nc-plano').value = 'padrao';
+    document.getElementById('nc-trial-dias').value = '14';
+    document.getElementById('nc-erro').classList.add('oculto');
+    document.getElementById('modal-cliente').classList.remove('oculto');
+  });
+
+  document.getElementById('btn-salvar-cliente').addEventListener('click', async function() {
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Cadastrando...';
+    var erro = document.getElementById('nc-erro');
+    erro.classList.add('oculto');
+    try {
+      var r = await chamarAdmin({
+        acao: 'adminCadastrarCliente',
+        nomeLoja: document.getElementById('nc-nome').value.trim(),
+        plano: document.getElementById('nc-plano').value,
+        cnpj: document.getElementById('nc-cnpj').value.trim(),
+        trial: document.getElementById('nc-plano').value === 'trial',
+        trialDias: parseInt(document.getElementById('nc-trial-dias').value) || 14,
+        dataVencimento: document.getElementById('nc-vencimento').value
+      });
+      toast('✅ Cliente cadastrado! Token: ' + r.token);
+      fecharModal('modal-cliente');
+      carregarClientes();
+    } catch (ex) {
+      erro.textContent = ex.message;
+      erro.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Cadastrar';
+  });
+
+  // ─────────────────────────────
+  // PAGAMENTOS
+  // ─────────────────────────────
+  async function carregarPagamentos() {
+    var tbody = document.getElementById('pagamentos-lista');
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Carregando...</td></tr>';
+    try {
+      var r = await chamarAdmin({ acao: 'adminGetPagamentos' });
+      var filtro = (document.getElementById('filtro-pag-loja').value || '').toLowerCase();
+      var lista = r.pagamentos.filter(function(p){ return !filtro || (p.nomeLoja||'').toLowerCase().includes(filtro); });
+      if (!lista.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--texto3)">Nenhum pagamento registrado.</td></tr>'; return; }
+      tbody.innerHTML = lista.map(function(p) {
+        return '<tr>' +
+          '<td>' + dataFmt(p.dataHora) + '</td>' +
+          '<td><strong>' + esc(p.nomeLoja||'—') + '</strong></td>' +
+          '<td>—</td>' +
+          '<td><strong>' + moeda(p.valor) + '</strong></td>' +
+          '<td>' + p.meses + ' mês(es)</td>' +
+          '<td>—</td>' +
+          '<td>' + esc(p.metodoPagamento||'—') + '</td>' +
+        '</tr>';
+      }).join('');
+    } catch (ex) { toast('❌ ' + ex.message); }
+  }
+
+  document.getElementById('filtro-pag-loja').addEventListener('input', carregarPagamentos);
+
+  document.getElementById('btn-novo-pagamento').addEventListener('click', function() {
+    if (estado.clientes.length) popularSelectClientes(estado.clientes);
+    document.getElementById('pag-valor').value = '';
+    document.getElementById('pag-meses').value = '1';
+    document.getElementById('pag-obs').value = '';
+    document.getElementById('pag-erro').classList.add('oculto');
+    document.getElementById('modal-pagamento').classList.remove('oculto');
+  });
+
+  document.getElementById('btn-salvar-pagamento').addEventListener('click', async function() {
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    var erro = document.getElementById('pag-erro');
+    erro.classList.add('oculto');
+    try {
+      var r = await chamarAdmin({
+        acao: 'adminRegistrarPagamento',
+        clienteId: document.getElementById('pag-cliente-id').value,
+        valor: document.getElementById('pag-valor').value,
+        meses: document.getElementById('pag-meses').value,
+        metodoPagamento: document.getElementById('pag-metodo').value,
+        observacao: document.getElementById('pag-obs').value
+      });
+      toast('✅ Pagamento registrado! Novo vencimento: ' + r.novoVencimento);
+      fecharModal('modal-pagamento');
+      carregarPagamentos();
+    } catch (ex) {
+      erro.textContent = ex.message;
+      erro.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Registrar';
+  });
+
+  // ─────────────────────────────
+  // CONFIG
+  // ─────────────────────────────
+  document.getElementById('cfg-url').value   = cfgSalvo.url   || '';
+  document.getElementById('cfg-token').value = cfgSalvo.token || '';
+
+  document.getElementById('btn-salvar-cfg').addEventListener('click', function() {
+    var cfg = { url: document.getElementById('cfg-url').value.trim(), token: document.getElementById('cfg-token').value.trim() };
+    localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+    estado.url = cfg.url; estado.token = cfg.token;
+    toast('✅ Configurações salvas!');
+  });
+
+  // ─────────────────────────────
+  // MANUTENÇÃO
+  // ─────────────────────────────
+  document.getElementById('btn-verificar-inadimp').addEventListener('click', async function() {
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Verificando...';
+    try {
+      var r = await chamarAdmin({ acao: 'adminVerificarInadimplentes' });
+      var msg = 'Verificados: ' + r.verificados + '. Cancelados: ' + r.cancelados.length;
+      if (r.cancelados.length) msg += ' (' + r.cancelados.map(function(c){ return c.nomeLoja; }).join(', ') + ')';
+      document.getElementById('manutencao-resultado').textContent = msg;
+      toast('✅ Verificação concluída.');
+    } catch (ex) { toast('❌ ' + ex.message); }
+    btn.disabled = false; btn.textContent = 'Verificar inadimplentes (cancelar +67d)';
+  });
+
+  // init se tiver credenciais salvas
+  if (cfgSalvo.url && cfgSalvo.token) {
+    estado.url = cfgSalvo.url; estado.token = cfgSalvo.token;
+    document.getElementById('tela-login').classList.add('oculto');
+    document.getElementById('app').classList.remove('oculto');
+    carregarDashboard();
+  }
+})();
+</script>
+</body>
+</html>

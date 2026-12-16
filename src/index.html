@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>I.Merca</title>
+<meta name="theme-color" content="#16a34a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="tema-claro">
+
+<!-- ===================== TELA: LOGIN ===================== -->
+<div id="tela-login" class="tela ativa">
+  <div class="login-bg">
+    <div class="login-card">
+      <div class="login-logo">🛒</div>
+      <h1 class="login-titulo">I.Merca</h1>
+      <p class="login-sub" id="login-nome-loja">Carregando...</p>
+      <form id="form-login" autocomplete="off">
+        <div class="campo">
+          <label>E-mail</label>
+          <input type="email" id="login-email" inputmode="email" placeholder="seu@email.com" required>
+        </div>
+        <div class="campo">
+          <label>PIN</label>
+          <input type="password" id="login-pin" inputmode="numeric" maxlength="6" placeholder="••••" required>
+        </div>
+        <div id="login-erro" class="erro-inline oculto"></div>
+        <button type="submit" class="btn-primario btn-bloco" id="btn-entrar">Entrar</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== SHELL DO APP ===================== -->
+<div id="shell" class="oculto">
+  <!-- HEADER -->
+  <header class="app-header">
+    <button id="btn-menu" class="btn-icone" aria-label="Menu">☰</button>
+    <span id="header-titulo" class="header-titulo">Dashboard</span>
+    <div class="header-acoes">
+      <span id="header-usuario" class="header-usuario"></span>
+      <button id="btn-sair" class="btn-icone" title="Sair">⏻</button>
+    </div>
+  </header>
+
+  <!-- SIDEBAR -->
+  <nav id="sidebar" class="sidebar fechada">
+    <div class="sidebar-perfil">
+      <div class="sidebar-avatar">👤</div>
+      <div>
+        <div id="sidebar-nome" class="sidebar-nome"></div>
+        <div id="sidebar-perfil-label" class="sidebar-perfil-label"></div>
+      </div>
+    </div>
+    <ul class="sidebar-menu">
+      <li><a href="#dashboard" class="nav-item" data-tela="dashboard">🏠 Dashboard</a></li>
+      <li><a href="#pdv" class="nav-item" data-tela="pdv">🛒 PDV — Venda</a></li>
+      <li><a href="#estoque" class="nav-item" data-tela="estoque">📦 Estoque</a></li>
+      <li><a href="#relatorios" class="nav-item" data-tela="relatorios">📊 Relatórios</a></li>
+      <li class="apenas-admin"><a href="#usuarios" class="nav-item" data-tela="usuarios">👥 Usuários</a></li>
+      <li class="apenas-admin"><a href="#configuracoes" class="nav-item" data-tela="configuracoes">⚙️ Configurações</a></li>
+    </ul>
+    <div class="sidebar-footer">
+      <label class="toggle-tema">
+        <input type="checkbox" id="toggle-escuro"> Modo escuro
+      </label>
+    </div>
+  </nav>
+  <div id="sidebar-overlay" class="sidebar-overlay oculto"></div>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main id="conteudo">
+
+    <!-- ======= DASHBOARD ======= -->
+    <div id="tela-dashboard" class="tela-conteudo oculta">
+      <div class="page-header">
+        <h2>Olá, <span id="dash-nome"></span> 👋</h2>
+        <p class="subtitulo" id="dash-data"></p>
+      </div>
+
+      <div id="aviso-caixa" class="aviso-card amarelo oculto">
+        <span>⚠️ Nenhum caixa aberto.</span>
+        <button class="btn-link" id="btn-abrir-caixa">Abrir caixa agora</button>
+      </div>
+      <div id="aviso-caixa-aberto" class="aviso-card verde oculto">
+        <span>✅ Caixa aberto desde <strong id="dash-caixa-hora"></strong></span>
+        <button class="btn-link" id="btn-ir-pdv">Ir para PDV →</button>
+      </div>
+
+      <div class="tiles-grid">
+        <div class="tile verde" data-nav="pdv">
+          <div class="tile-ico">🛒</div>
+          <div class="tile-nome">PDV — Venda</div>
+          <div class="tile-desc">Registrar venda</div>
+        </div>
+        <div class="tile azul" data-nav="estoque">
+          <div class="tile-ico">📦</div>
+          <div class="tile-nome">Estoque</div>
+          <div class="tile-sub" id="dash-estoque-sub">— produtos</div>
+        </div>
+        <div class="tile laranja" data-nav="relatorios">
+          <div class="tile-ico">📊</div>
+          <div class="tile-nome">Relatórios</div>
+          <div class="tile-sub" id="dash-vendas-hoje">R$ 0,00 hoje</div>
+        </div>
+        <div class="tile cinza apenas-admin" data-nav="usuarios">
+          <div class="tile-ico">👥</div>
+          <div class="tile-nome">Usuários</div>
+        </div>
+        <div class="tile cinza apenas-admin" data-nav="configuracoes">
+          <div class="tile-ico">⚙️</div>
+          <div class="tile-nome">Configurações</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======= PDV ======= -->
+    <div id="tela-pdv" class="tela-conteudo oculta">
+      <div class="pdv-layout">
+
+        <!-- BUSCA / SCANNER -->
+        <div class="pdv-busca-area">
+          <div class="pdv-busca-row">
+            <input type="text" id="pdv-busca" placeholder="Código de barras ou nome do produto..." class="pdv-input-busca" autocomplete="off">
+            <button id="btn-scanner" class="btn-scanner" title="Usar câmera">📷</button>
+          </div>
+          <div id="pdv-resultados" class="pdv-resultados oculto"></div>
+          <div id="scanner-container" class="scanner-container oculto">
+            <div id="scanner-reader"></div>
+            <button id="btn-fechar-scanner" class="btn-secundario">Fechar câmera</button>
+          </div>
+        </div>
+
+        <!-- CARRINHO -->
+        <div class="pdv-carrinho">
+          <div class="carrinho-header">
+            <span>🛒 Carrinho</span>
+            <span id="carrinho-count" class="badge">0</span>
+          </div>
+          <div id="carrinho-lista" class="carrinho-lista">
+            <div class="carrinho-vazio">Nenhum item adicionado.</div>
+          </div>
+          <div class="carrinho-totais">
+            <div class="carrinho-linha">
+              <span>Subtotal</span>
+              <span id="carrinho-subtotal">R$ 0,00</span>
+            </div>
+            <div class="carrinho-linha desconto-linha oculto">
+              <span>Desconto</span>
+              <span id="carrinho-desconto-valor" class="text-vermelho">-R$ 0,00</span>
+            </div>
+            <div class="carrinho-linha total-linha">
+              <strong>Total</strong>
+              <strong id="carrinho-total">R$ 0,00</strong>
+            </div>
+          </div>
+          <div class="carrinho-acoes">
+            <button id="btn-desconto" class="btn-secundario btn-sm">% Desconto</button>
+            <button id="btn-limpar-carrinho" class="btn-perigo btn-sm">Limpar</button>
+          </div>
+          <button id="btn-pagar" class="btn-primario btn-bloco" disabled>Finalizar venda →</button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ======= ESTOQUE ======= -->
+    <div id="tela-estoque" class="tela-conteudo oculta">
+      <div class="page-header">
+        <h2>📦 Estoque</h2>
+        <button id="btn-novo-produto" class="btn-primario btn-sm apenas-admin-gerente">+ Novo produto</button>
+      </div>
+      <div class="filtro-row">
+        <input type="text" id="estoque-filtro" placeholder="Buscar produto..." class="input-busca">
+        <select id="estoque-categoria" class="input-select">
+          <option value="">Todas as categorias</option>
+        </select>
+      </div>
+      <div id="estoque-alerta" class="aviso-card vermelho oculto">
+        <span id="estoque-alerta-txt"></span>
+      </div>
+      <div id="tabela-estoque" class="tabela-container">
+        <div class="carregando">Carregando produtos...</div>
+      </div>
+    </div>
+
+    <!-- ======= RELATÓRIOS ======= -->
+    <div id="tela-relatorios" class="tela-conteudo oculta">
+      <div class="page-header">
+        <h2>📊 Relatórios</h2>
+      </div>
+      <div class="relatorio-filtros">
+        <div class="campo-inline">
+          <label>De</label>
+          <input type="date" id="rel-data-inicio" class="input-data">
+        </div>
+        <div class="campo-inline">
+          <label>Até</label>
+          <input type="date" id="rel-data-fim" class="input-data">
+        </div>
+        <button id="btn-gerar-relatorio" class="btn-primario">Gerar</button>
+      </div>
+      <div id="relatorio-resultado" class="relatorio-resultado oculto">
+        <div class="relatorio-cards">
+          <div class="rel-card verde">
+            <div class="rel-valor" id="rel-total">R$ 0,00</div>
+            <div class="rel-label">Total vendido</div>
+          </div>
+          <div class="rel-card azul">
+            <div class="rel-valor" id="rel-num-vendas">0</div>
+            <div class="rel-label">Vendas</div>
+          </div>
+          <div class="rel-card laranja">
+            <div class="rel-valor" id="rel-ticket">R$ 0,00</div>
+            <div class="rel-label">Ticket médio</div>
+          </div>
+        </div>
+        <div class="rel-formas">
+          <h3>Por forma de pagamento</h3>
+          <div class="rel-formas-grid">
+            <div class="rel-forma"><span>💵 Dinheiro</span><strong id="rel-dinheiro">R$ 0,00</strong></div>
+            <div class="rel-forma"><span>💳 Cartão</span><strong id="rel-cartao">R$ 0,00</strong></div>
+            <div class="rel-forma"><span>📱 Pix</span><strong id="rel-pix">R$ 0,00</strong></div>
+          </div>
+        </div>
+        <div class="rel-top" id="rel-top-container">
+          <h3>Mais vendidos</h3>
+          <div id="rel-top-lista"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======= USUÁRIOS ======= -->
+    <div id="tela-usuarios" class="tela-conteudo oculta apenas-admin">
+      <div class="page-header">
+        <h2>👥 Usuários</h2>
+        <button id="btn-novo-usuario" class="btn-primario btn-sm">+ Novo</button>
+      </div>
+      <div id="tabela-usuarios" class="tabela-container">
+        <div class="carregando">Carregando...</div>
+      </div>
+    </div>
+
+    <!-- ======= CONFIGURAÇÕES ======= -->
+    <div id="tela-configuracoes" class="tela-conteudo oculta apenas-admin">
+      <div class="page-header"><h2>⚙️ Configurações</h2></div>
+      <div class="form-card">
+        <div class="campo">
+          <label>URL do backend (GAS)</label>
+          <input type="url" id="cfg-url-gas" placeholder="https://script.google.com/macros/s/...">
+        </div>
+        <div class="campo">
+          <label>Token do estabelecimento</label>
+          <input type="text" id="cfg-token" placeholder="Token fornecido pela I.Merca" autocomplete="off">
+          <small style="color:var(--texto2)">Código único fornecido na ativação. Não compartilhe.</small>
+        </div>
+        <div class="campo">
+          <label>Nome do estabelecimento</label>
+          <input type="text" id="cfg-nome-loja">
+        </div>
+        <div class="campo">
+          <label>CNPJ</label>
+          <input type="text" id="cfg-cnpj" inputmode="numeric">
+        </div>
+        <div class="campo">
+          <label>Telefone</label>
+          <input type="tel" id="cfg-telefone">
+        </div>
+        <div class="campo">
+          <label>Endereço</label>
+          <input type="text" id="cfg-endereco">
+        </div>
+        <button id="btn-salvar-config" class="btn-primario btn-bloco">Salvar configurações</button>
+        <p id="cfg-msg" class="msg-sucesso oculto">Configurações salvas!</p>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ===================== MODAIS ===================== -->
+
+<!-- Modal: Pagamento -->
+<div id="modal-pagamento" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>💳 Finalizar Venda</h3>
+      <button class="btn-fechar-modal" data-modal="modal-pagamento">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="pagamento-total">
+        Total: <strong id="pag-total">R$ 0,00</strong>
+      </div>
+      <div class="pagamento-formas">
+        <button class="btn-forma" data-forma="dinheiro">💵 Dinheiro</button>
+        <button class="btn-forma" data-forma="cartao_debito">💳 Débito</button>
+        <button class="btn-forma" data-forma="cartao_credito">💳 Crédito</button>
+        <button class="btn-forma" data-forma="pix">📱 Pix</button>
+        <button class="btn-forma" data-forma="misto">🔀 Misto</button>
+      </div>
+      <div id="pag-dinheiro-area" class="pag-area oculto">
+        <div class="campo">
+          <label>Valor recebido</label>
+          <input type="number" id="pag-recebido" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="pagamento-troco">
+          Troco: <strong id="pag-troco">R$ 0,00</strong>
+        </div>
+      </div>
+      <div id="pag-misto-area" class="pag-area oculto">
+        <div class="campo">
+          <label>Dinheiro</label>
+          <input type="number" id="pag-misto-dinheiro" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="campo">
+          <label>Pix</label>
+          <input type="number" id="pag-misto-pix" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="campo">
+          <label>Cartão</label>
+          <input type="number" id="pag-misto-cartao" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div id="pag-misto-diferenca" class="pag-diferenca"></div>
+      </div>
+      <button id="btn-confirmar-venda" class="btn-primario btn-bloco" disabled>Confirmar venda</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Abrir Caixa -->
+<div id="modal-abrir-caixa" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>🏧 Abrir Caixa</h3>
+      <button class="btn-fechar-modal" data-modal="modal-abrir-caixa">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <p class="modal-desc">Informe o valor em dinheiro que está no caixa agora (fundo de caixa).</p>
+      <div class="campo">
+        <label>Valor de abertura</label>
+        <input type="number" id="caixa-valor-abertura" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+      </div>
+      <button id="btn-confirmar-abrir-caixa" class="btn-primario btn-bloco">Abrir caixa</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Fechar Caixa -->
+<div id="modal-fechar-caixa" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>🔒 Fechar Caixa</h3>
+      <button class="btn-fechar-modal" data-modal="modal-fechar-caixa">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div id="fechamento-resumo" class="fechamento-resumo"></div>
+      <div class="campo">
+        <label>Valor contado no caixa (dinheiro físico)</label>
+        <input type="number" id="caixa-valor-contado" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+      </div>
+      <div class="campo">
+        <label>Observação (opcional)</label>
+        <textarea id="caixa-observacao" rows="2" placeholder="Sangrias, troco devolvido, etc."></textarea>
+      </div>
+      <button id="btn-confirmar-fechar-caixa" class="btn-primario btn-bloco">Fechar caixa</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Resultado Fechamento -->
+<div id="modal-fechamento-resultado" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>📋 Resumo do Fechamento</h3>
+    </div>
+    <div class="modal-corpo" id="fechamento-resultado-corpo"></div>
+    <div class="modal-footer">
+      <button class="btn-primario btn-bloco" onclick="App.fecharModal('modal-fechamento-resultado')">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Produto (criar/editar) -->
+<div id="modal-produto" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-produto-titulo">Novo Produto</h3>
+      <button class="btn-fechar-modal" data-modal="modal-produto">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <input type="hidden" id="prod-id">
+      <div class="campo">
+        <label>Nome *</label>
+        <input type="text" id="prod-nome" placeholder="Ex: Leite integral 1L">
+      </div>
+      <div class="campo">
+        <label>Código de barras</label>
+        <div class="campo-row">
+          <input type="text" id="prod-barcode" placeholder="Ex: 7891000315507" inputmode="numeric">
+          <button id="btn-scanner-prod" class="btn-secundario btn-sm">📷</button>
+        </div>
+      </div>
+      <div class="campo">
+        <label>Categoria</label>
+        <input type="text" id="prod-categoria" list="categorias-lista" placeholder="Ex: Laticínios">
+        <datalist id="categorias-lista"></datalist>
+      </div>
+      <div class="campos-inline">
+        <div class="campo">
+          <label>Unidade</label>
+          <select id="prod-unidade">
+            <option value="un">un</option>
+            <option value="kg">kg</option>
+            <option value="L">L</option>
+            <option value="cx">cx</option>
+            <option value="pct">pct</option>
+            <option value="dz">dz</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label>Preço de venda *</label>
+          <input type="number" id="prod-preco-venda" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="campo">
+          <label>Preço de custo</label>
+          <input type="number" id="prod-preco-custo" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="campo">
+          <label>Estoque mínimo</label>
+          <input type="number" id="prod-estoque-min" inputmode="numeric" min="0" placeholder="0">
+        </div>
+      </div>
+      <div id="prod-erro" class="erro-inline oculto"></div>
+      <button id="btn-salvar-produto" class="btn-primario btn-bloco">Salvar produto</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Usuário (criar/editar) -->
+<div id="modal-usuario" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-usuario-titulo">Novo Usuário</h3>
+      <button class="btn-fechar-modal" data-modal="modal-usuario">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <input type="hidden" id="usr-id">
+      <div class="campo">
+        <label>Nome *</label>
+        <input type="text" id="usr-nome">
+      </div>
+      <div class="campo">
+        <label>E-mail *</label>
+        <input type="email" id="usr-email" inputmode="email">
+      </div>
+      <div class="campo">
+        <label>PIN (4-6 dígitos) *</label>
+        <input type="password" id="usr-pin" inputmode="numeric" maxlength="6">
+      </div>
+      <div class="campo">
+        <label>Perfil *</label>
+        <select id="usr-perfil">
+          <option value="caixa">Caixa</option>
+          <option value="repositor">Repositor</option>
+          <option value="gerente">Gerente</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <div id="usr-erro" class="erro-inline oculto"></div>
+      <button id="btn-salvar-usuario" class="btn-primario btn-bloco">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Desconto -->
+<div id="modal-desconto" class="modal-overlay oculto">
+  <div class="modal modal-pequeno">
+    <div class="modal-header">
+      <h3>% Desconto</h3>
+      <button class="btn-fechar-modal" data-modal="modal-desconto">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campo">
+        <label>Desconto (%)</label>
+        <input type="number" id="desc-pct" min="0" max="100" step="0.5" placeholder="Ex: 5">
+      </div>
+      <div class="campo">
+        <label>Ou valor fixo (R$)</label>
+        <input type="number" id="desc-valor" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+      </div>
+      <button id="btn-aplicar-desconto" class="btn-primario btn-bloco">Aplicar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast de feedback -->
+<div id="toast" class="toast oculto"></div>
+
+<!-- Scripts -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
