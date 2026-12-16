@@ -24,8 +24,8 @@
 // CONSTANTES — EDITE ANTES DE IMPLANTAR
 // ─────────────────────────────────────────
 
-var MASTER_SHEET_ID = 'COLE_O_ID_DA_PLANILHA_MASTER_AQUI';
-var ADMIN_TOKEN     = 'COLE_SEU_TOKEN_ADMIN_SECRETO_AQUI';
+var MASTER_SHEET_ID = 'COLE_O_ID_DA_PLANILHA_MASTER_AQUI';  // preencher só no GAS editor, nunca commitar
+var ADMIN_TOKEN     = 'COLE_SEU_TOKEN_ADMIN_SECRETO_AQUI';   // preencher só no GAS editor, nunca commitar
 
 // ─────────────────────────────────────────
 // ROTEADOR PRINCIPAL
