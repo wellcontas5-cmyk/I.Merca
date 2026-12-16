@@ -113,6 +113,15 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
         - Registro de pagamento (estende vencimento automaticamente)
         - Manutenção: cancelar contas com +67 dias de atraso
 
+[ ] Fase 1.5 — Sync e Backup real (IndexedDB + Drive export)
+      Migrar fila offline de localStorage para IndexedDB
+      Implementar sync completo: upload do diff, download do backup
+      GAS: rota exportarBackup (gera JSON e salva no Drive do cliente)
+      GAS: rota restaurarBackup (lê JSON do Drive e retorna para o app popular IndexedDB)
+      Resolução de conflitos por updatedAt (last-write-wins por campo)
+      Service Worker para background sync automático quando internet volta
+      Tombstone (deleted: true) em vez de DELETE real nas tabelas sincronizáveis
+
 [ ] Fase 2 — Validade FIFO + Recebimento
       Lotes com data de validade
       Algoritmo FIFO
@@ -156,14 +165,58 @@ ARQUIVOS DO PROJETO
 
 PENDENTE — antes de ir ao ar com clientes reais
 ------------------------------------------------
+[ ] Criar conta Google dedicada ao I.Merca (Wellington já vai criar — 2026-12-16)
 [ ] Criar planilha master no Google Sheets e preencher MASTER_SHEET_ID no backend.gs
 [ ] Gerar ADMIN_TOKEN e colar no backend.gs
 [ ] Implantar GAS (Implantar > Nova implantação > Web app)
 [ ] Rodar inicializarMaster() no console do GAS
+[ ] Criar pasta "Clientes" no Drive da conta I.Merca (para backups JSON por cliente)
 [ ] Ativar GitHub Pages no repo (Settings > Pages > Branch main > /)
 [ ] Testar fluxo completo: cadastrar cliente → configurar app → login → PDV → venda → relatório
 [ ] Revisar preços dos planos (R$89/159/249) — ajustar se necessário
 [ ] Renomear "MercaFácil — Guia..." para "I.Merca — Guia..." (opcional)
+
+ARQUITETURA DE SYNC E BACKUP (decisão 2026-12-16)
+--------------------------------------------------
+Contexto: o app é um site (web). Sites não podem criar pastas no PC do usuário
+automaticamente (sandbox do browser). A solução é IndexedDB como "pasta local" +
+Drive da conta I.Merca como nuvem.
+
+CAMADAS DE DADOS:
+  1. IndexedDB (browser do cliente)
+       - Funciona como a "pasta local" — persiste entre sessões, trabalha offline
+       - Dados: produtos, vendas, fila de sync, configuração
+       - Já implementado: fila offline em localStorage (Fase 1) → migrar para IndexedDB real
+  2. Google Sheets (conta I.Merca, via GAS)
+       - Dados ao vivo, fonte de verdade do servidor
+       - Cada cliente tem sua planilha isolada
+  3. Google Drive (conta I.Merca) — backup JSON
+       - Pasta: Clientes/{token}/
+       - Arquivos: produtos.json, vendas_AAAA-MM.json, funcionarios.json, config.json
+       - Exportado pelo GAS a cada sync bem-sucedido (ou agendado)
+
+FLUXO OFFLINE → ONLINE:
+  1. Usuário fica offline → trabalha normalmente (IndexedDB)
+  2. Toda ação vai para a fila de sync (IndexedDB)
+  3. Volta internet → fila sobe para Sheets via GAS
+  4. GAS aplica registros mais recentes por `updatedAt` (last-write-wins por campo)
+  5. GAS exporta snapshot JSON para Drive
+
+FLUXO DE RECUPERAÇÃO (trocou de PC / limpou navegador):
+  1. Usuário acessa o site → configura URL do GAS + token
+  2. App pede restauração → GAS lê o JSON do Drive do cliente
+  3. App popula IndexedDB com os dados do backup
+  4. Sistema volta ao estado do último backup
+
+CONFLITO:
+  - Resolução: last-write-wins por campo (campo com updatedAt mais recente vence)
+  - Nunca deletar sem tombstone (campo `deleted: true + updatedAt`)
+  - Servidor (Sheets) é fonte de verdade — local resolve conflito enviando o diff
+
+PASTA REAL NO PC (futuro):
+  - Requer app Electron instalável → Fase 6 ou posterior
+  - Vantagem: pasta visível no explorador, sincronismo total como Google Drive Desktop
+  - Sem isso: comportamento idêntico ao usuário final, só não há pasta visível
 
 REGRAS DO PROJETO
 -----------------
