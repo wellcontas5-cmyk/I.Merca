@@ -47,6 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
+    if (acao === 'ping')           return { ok: true, versao: '2.2', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── Rotas admin (token especial, sem cliente específico) ──

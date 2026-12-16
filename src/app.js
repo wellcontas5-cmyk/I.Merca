@@ -13,6 +13,7 @@
   var OFFLINE_QUEUE_KEY = 'imerca_offline_queue';
   var OFFLINE_PRODUTOS_KEY = 'imerca_produtos_cache';
   var ULTIMO_FECHAMENTO_KEY = 'imerca_ultimo_fechamento'; // { data: 'YYYY-MM-DD' }
+  var VENDAS_CACHE_PREFIX = 'imerca_vendas_';             // + YYYY-MM-DD → array de vendas do dia
   var SYNC_INTERVALO_MS = 15 * 60 * 1000; // 15 minutos
 
   // ─────────────────────────────
@@ -860,6 +861,13 @@
           ? Math.max(0, (parseFloat(document.getElementById('pag-recebido').value) || 0) - total)
           : 0;
         mostrarToast('✅ Venda registrada!' + (troco > 0 ? ' Troco: ' + moeda(troco) : ''), 4000);
+        // salvar no cache local do dia (usado para relatório offline)
+        _salvarVendaCache({
+          hora: new Date().toISOString(),
+          total: total, desconto: estado.desconto,
+          formaPagamento: _formaPagamento, pagamentos: pagamentos,
+          itens: estado.carrinho.map(function(i){ return { nome: i.nome, qtd: i.qtd, total: i.total }; })
+        });
         estado.carrinho = [];
         estado.desconto = 0;
         renderCarrinho();
@@ -1358,6 +1366,7 @@
       });
       if (r.ok) {
         _marcarFechamento(data);
+        _limparVendasCache(data); // cache local já não é mais necessário após salvar no Drive
         res.style.background = '#f0fdf4';
         res.style.color = '#166534';
         var linkDrive = r.urlDrive && !r.urlDrive.startsWith('Erro')
@@ -1376,13 +1385,105 @@
         document.getElementById('fech-footer').style.display = 'flex';
       }
     } catch (e) {
-      res.style.background = '#fef2f2'; res.style.color = '#991b1b';
-      res.textContent = '❌ Sem conexão. Tente novamente.';
-      document.getElementById('fech-footer').style.display = 'flex';
+      // sem internet — gerar relatório a partir do cache local do dia
+      var vendas = _lerVendasCache(data);
+      if (vendas.length > 0) {
+        var htmlLocal = _gerarRelatorioLocalHTML(data, vendas);
+        var blob = new Blob([htmlLocal], { type: 'text/html' });
+        var blobUrl = URL.createObjectURL(blob);
+        _marcarFechamento(data);
+        // enfileirar para sincronizar com Drive quando voltar internet
+        enfileirarOffline({ acao: 'fecharDia', data: data,
+          usuarioId: estado.usuario.id, usuarioNome: estado.usuario.nome, automatico: false });
+        res.style.background = '#1a1f10'; res.style.color = '#a3e635';
+        res.innerHTML = '📴 Sem internet — relatório gerado localmente.'
+          + '<br><a href="' + blobUrl + '" target="_blank" style="color:#86efac">🖨️ Abrir para imprimir</a>'
+          + ' &nbsp; <a href="' + blobUrl + '" download="Fechamento_' + data + '.html" style="color:#86efac">⬇️ Baixar HTML</a>'
+          + '<br><small style="color:#6b7280">Quando a internet retornar, será sincronizado com o Drive automaticamente.</small>';
+      } else {
+        res.style.background = '#fef2f2'; res.style.color = '#991b1b';
+        res.textContent = '❌ Sem conexão e sem vendas em cache para este dia. Tente quando a internet retornar.';
+        document.getElementById('fech-footer').style.display = 'flex';
+      }
     }
     btn.disabled = false;
     btn.textContent = '📋 Gerar e salvar';
   });
+
+  // ─────────────────────────────
+  // CACHE LOCAL DE VENDAS (relatório offline)
+  // ─────────────────────────────
+
+  function _salvarVendaCache(venda) {
+    var key = VENDAS_CACHE_PREFIX + hojeISO();
+    var lista = JSON.parse(localStorage.getItem(key) || '[]');
+    lista.push(venda);
+    localStorage.setItem(key, JSON.stringify(lista));
+  }
+
+  function _lerVendasCache(data) {
+    return JSON.parse(localStorage.getItem(VENDAS_CACHE_PREFIX + data) || '[]');
+  }
+
+  function _limparVendasCache(data) {
+    localStorage.removeItem(VENDAS_CACHE_PREFIX + data);
+  }
+
+  function _gerarRelatorioLocalHTML(data, vendas) {
+    var totalGeral = vendas.reduce(function(s,v){ return s + v.total; }, 0);
+    var totFp = { dinheiro: 0, pix: 0, cartao: 0, misto: 0 };
+    vendas.forEach(function(v) {
+      if (v.formaPagamento === 'misto') {
+        totFp.dinheiro += (v.pagamentos && v.pagamentos.dinheiro) || 0;
+        totFp.pix      += (v.pagamentos && v.pagamentos.pix)      || 0;
+        totFp.cartao   += (v.pagamentos && v.pagamentos.cartao)    || 0;
+      } else if (totFp[v.formaPagamento] !== undefined) {
+        totFp[v.formaPagamento] += v.total;
+      }
+    });
+    // top produtos
+    var prodMap = {};
+    vendas.forEach(function(v){ (v.itens||[]).forEach(function(it){
+      if (!prodMap[it.nome]) prodMap[it.nome] = { nome: it.nome, qtd: 0, total: 0 };
+      prodMap[it.nome].qtd   += it.qtd;
+      prodMap[it.nome].total += it.total;
+    }); });
+    var top = Object.values(prodMap).sort(function(a,b){ return b.total - a.total; }).slice(0, 10);
+    var fmtMoeda = function(v){ return 'R$ ' + (v||0).toFixed(2).replace('.',','); };
+    var fmtData  = function(d){ var p=d.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; };
+    var linhas = vendas.map(function(v,i){
+      var h = v.hora ? new Date(v.hora).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '';
+      return '<tr><td>'+(i+1)+'</td><td>'+h+'</td><td>'+fmtMoeda(v.total)+'</td><td>'+(v.formaPagamento||'—')+'</td></tr>';
+    }).join('');
+    var topLinhas = top.map(function(p,i){
+      return '<tr><td>'+(i+1)+'</td><td>'+p.nome+'</td><td>'+p.qtd+'x</td><td>'+fmtMoeda(p.total)+'</td></tr>';
+    }).join('');
+    var nomeLoja = estado.nomeLoja || 'I.Merca';
+    var operador = estado.usuario ? estado.usuario.nome : '—';
+    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Fechamento '+fmtData(data)+'</title>'
+      +'<style>body{font-family:sans-serif;background:#0a0f0d;color:#d4e8d8;padding:20px;}'
+      +'h1,h2{color:#2ea851;}table{width:100%;border-collapse:collapse;margin-bottom:20px;}'
+      +'th,td{padding:8px 12px;border:1px solid #1e3024;text-align:left;}th{background:#111a13;}'
+      +'.total{font-size:24px;color:#2ea851;font-weight:bold;}'
+      +'.aviso{background:#1a1a0a;border:1px solid #f5a623;color:#f5a623;padding:10px 16px;border-radius:8px;margin-bottom:20px;}'
+      +'</style></head><body>'
+      +'<div class="aviso">⚠️ Relatório gerado <strong>localmente</strong> (offline). Dados baseados no cache deste dispositivo.<br>'
+      +'Quando a internet retornar, o fechamento será sincronizado automaticamente com o Drive.</div>'
+      +'<h1>📋 Fechamento do Dia — '+fmtData(data)+'</h1>'
+      +'<p>Loja: <strong>'+nomeLoja+'</strong> &nbsp;|&nbsp; Operador: <strong>'+operador+'</strong></p>'
+      +'<p>Gerado em: '+new Date().toLocaleString('pt-BR')+'</p><hr style="border-color:#1e3024;margin:16px 0">'
+      +'<p class="total">Total do dia: '+fmtMoeda(totalGeral)+'</p>'
+      +'<p>Nº de vendas: <strong>'+vendas.length+'</strong></p>'
+      +'<h2>💳 Por forma de pagamento</h2>'
+      +'<table><tr><th>Forma</th><th>Total</th></tr>'
+      +'<tr><td>💵 Dinheiro</td><td>'+fmtMoeda(totFp.dinheiro)+'</td></tr>'
+      +'<tr><td>📱 Pix</td><td>'+fmtMoeda(totFp.pix)+'</td></tr>'
+      +'<tr><td>💳 Cartão</td><td>'+fmtMoeda(totFp.cartao)+'</td></tr>'
+      +'</table>'
+      +'<h2>🏆 Top 10 Produtos</h2><table><tr><th>#</th><th>Produto</th><th>Qtd</th><th>Total</th></tr>'+topLinhas+'</table>'
+      +'<h2>📄 Vendas do dia</h2><table><tr><th>#</th><th>Hora</th><th>Total</th><th>Pagamento</th></tr>'+linhas+'</table>'
+      +'</body></html>';
+  }
 
   // ─────────────────────────────
   // UTILITÁRIOS
