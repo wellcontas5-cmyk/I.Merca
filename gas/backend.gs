@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.1 — 2026-12-16
+// Versão 2.2 — 2026-12-16
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -8,24 +8,27 @@
 //   - Todo request vem com um token → GAS abre a planilha certa
 //   - Para atualizar código: muda aqui, todos os clientes recebem na hora
 //
-// CONFIGURAÇÃO INICIAL (fazer uma vez):
-//   1. Crie uma planilha Google vazia (sua planilha master)
-//   2. Cole o ID dela em MASTER_SHEET_ID abaixo
-//   3. Gere um token admin: no editor Apps Script, abra o console e rode:
-//        Logger.log(Utilities.getUuid())
-//      Cole o valor gerado em ADMIN_TOKEN
-//   4. Implante: Implantar > Nova implantação > Web app
+// CONFIGURAÇÃO INICIAL (fazer UMA VEZ — via Script Properties, não no código):
+//   1. No editor Apps Script: Projeto > Configurações > Propriedades do script
+//   2. Adicione duas propriedades:
+//        MASTER_SHEET_ID  →  ID da sua planilha master (da URL do Sheets)
+//        ADMIN_TOKEN      →  UUID gerado por: Logger.log(Utilities.getUuid())
+//   3. Implante: Implantar > Nova implantação > Web app
 //        Executar como: Eu (sua conta Google)
 //        Quem tem acesso: Qualquer pessoa
-//   5. Rode inicializarMaster() uma vez para criar as abas da master
-//   6. Para cada cliente novo: chame adminCadastrarCliente() ou use a API admin
+//   4. Rode inicializarMaster() uma vez para criar as abas da master
+//   5. Para cada cliente novo: chame adminCadastrarCliente() ou use a API admin
+//
+// ATUALIZAR CÓDIGO: cole o novo backend.gs, salve e reimplante — sem reeditar nada.
+// As credenciais ficam nas Script Properties e nunca somem.
 
 // ─────────────────────────────────────────
-// CONSTANTES — EDITE ANTES DE IMPLANTAR
+// CREDENCIAIS — lidas de Script Properties (configurar uma vez no painel do GAS)
 // ─────────────────────────────────────────
 
-var MASTER_SHEET_ID = 'COLE_O_ID_DA_PLANILHA_MASTER_AQUI';  // preencher só no GAS editor, nunca commitar
-var ADMIN_TOKEN     = 'COLE_SEU_TOKEN_ADMIN_SECRETO_AQUI';   // preencher só no GAS editor, nunca commitar
+var _props          = PropertiesService.getScriptProperties().getProperties();
+var MASTER_SHEET_ID = _props['MASTER_SHEET_ID'] || '';
+var ADMIN_TOKEN     = _props['ADMIN_TOKEN']     || '';
 
 // ─────────────────────────────────────────
 // ROTEADOR PRINCIPAL
