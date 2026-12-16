@@ -4,11 +4,15 @@ Atualizado: 2026-12-16
 
 FEITO
 -----
-[x] proposta.html v1.3 — 18 módulos clicáveis, 5 tipos de CNPJ, planos R$89/159/249,
-    offline, chat com áudio, feedback, personalização visual, mobile first, FIFO, delivery, RH, etc.
-[x] IMerca — Guia para Vender o Sistema.html — CNPJ ME, CNAEs, LGPD, contratos,
-    roteiro 45min, 6 objeções com resposta, como cobrar, NFS-e, checklist
-[x] IMerca — Kit de Vendas.html — Proposta + Guia + Árvore de Decisão + Fluxo/Condicionais
+[x] IMerca — Kit.html (2026-12-16) — arquivo único, 4 abas inline (sem iframe):
+      Aba 1 Proposta v1.3 — 18 módulos clicáveis, 5 tipos de CNPJ, planos R$89/159/249,
+        offline, chat com áudio, feedback, personalização visual, mobile first, FIFO, delivery, RH
+      Aba 2 Guia de Venda — CNPJ ME, CNAEs, LGPD, contratos,
+        roteiro 45min, 6 objeções com resposta, como cobrar, NFS-e, checklist
+      Aba 3 Árvore do Sistema — o que acontece quando você clica em cada coisa:
+        Configurar Servidor, Login, PDV, Cadastrar Produto, Fechar Caixa,
+        Alertas de Validade, Sync offline, Painel Admin + inadimplência
+      Aba 4 Fluxo/Condicionais — mapa técnico completo (sucesso / erro / offline)
 
 MÓDULOS NA PROPOSTA — documentados para o cliente (não necessariamente implementados)
 ------------------------------------------------------------------------------------
@@ -132,9 +136,7 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
 
 ARQUIVOS DO PROJETO
 -------------------
-[x] artifacts/proposta.html                              v1.3 — 18 módulos
-[x] artifacts/IMerca — Guia para Vender o Sistema.html   v1.0
-[x] artifacts/IMerca — Kit de Vendas.html                proposta + guia + árvore + fluxo
+[x] artifacts/IMerca — Kit.html                          4 abas inline: Proposta + Guia + Árvore do Sistema + Fluxo
 [x] artifacts/plano                                      este arquivo
 [x] src/index.html                                       app cliente — Fase 1
 [x] src/style.css                                        mobile-first + tema escuro
