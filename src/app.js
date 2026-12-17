@@ -320,6 +320,9 @@
       case 'configuracoes': carregarConfiguracoes(); break;
       case 'recebimento': carregarRecebimento(); break;
       case 'rodizio':     carregarRodizio(); break;
+      case 'clientes':       carregarClientes(); break;
+      case 'receber-fiado':  carregarDevedores(); break;
+      case 'inventario':     carregarInventario(); break;
     }
   }
 
@@ -578,6 +581,11 @@
           if (subRod) subRod.textContent = urgentes > 0 ? urgentes + ' urgente(s)' : rr.itens.length + ' lotes';
         }
       } catch (_) {}
+    }
+    // fiado tile (apenas admin/gerente)
+    if (['admin','gerente'].includes(u.perfil)) {
+      _atualizarDashboardFiado();
+      carregarSugestaoReposicao();
     }
   }
 
@@ -1004,9 +1012,16 @@
     document.getElementById('pag-misto-cartao').value = '';
     document.getElementById('pag-dinheiro-area').classList.add('oculto');
     document.getElementById('pag-misto-area').classList.add('oculto');
+    var fiadoAreaReset = document.getElementById('pag-fiado-area');
+    if (fiadoAreaReset) fiadoAreaReset.classList.add('oculto');
     document.querySelectorAll('.btn-forma').forEach(function (b) { b.classList.remove('selecionado'); });
     document.getElementById('btn-confirmar-venda').disabled = true;
     _formaPagamento = '';
+    _clienteSelecionadoId = null;
+    var fiadoBusca = document.getElementById('pag-fiado-busca');
+    if (fiadoBusca) fiadoBusca.value = '';
+    var fiadoSaldo = document.getElementById('pag-fiado-saldo');
+    if (fiadoSaldo) fiadoSaldo.textContent = '';
     abrirModal('modal-pagamento');
   });
 
@@ -1017,6 +1032,9 @@
       _formaPagamento = btn.dataset.forma;
       document.getElementById('pag-dinheiro-area').classList.toggle('oculto', _formaPagamento !== 'dinheiro');
       document.getElementById('pag-misto-area').classList.toggle('oculto', _formaPagamento !== 'misto');
+      var fiadoArea = document.getElementById('pag-fiado-area');
+      if (fiadoArea) fiadoArea.classList.toggle('oculto', _formaPagamento !== 'fiado');
+      if (_formaPagamento !== 'fiado') _clienteSelecionadoId = null;
       atualizarBotaoConfirmar();
     });
   });
@@ -1062,6 +1080,8 @@
       var p = parseFloat(document.getElementById('pag-misto-pix').value) || 0;
       var c = parseFloat(document.getElementById('pag-misto-cartao').value) || 0;
       ok = Math.abs(d + p + c - total) < 0.01;
+    } else if (_formaPagamento === 'fiado') {
+      ok = !!_clienteSelecionadoId;
     } else if (_formaPagamento) {
       ok = true;
     }
@@ -1095,7 +1115,8 @@
         total: total,
         desconto: estado.desconto,
         formaPagamento: _formaPagamento,
-        pagamentos: pagamentos
+        pagamentos: pagamentos,
+        clienteId: _formaPagamento === 'fiado' ? _clienteSelecionadoId : undefined,
       });
       if (r.ok) {
         App.fecharModal('modal-pagamento');
@@ -2292,6 +2313,453 @@
     } catch (err) {
       div.innerHTML = '<div class="carregando">Sem conexão. Tente novamente.</div>';
     }
+  }
+
+  // ─────────────────────────────
+  // CLIENTES
+  // ─────────────────────────────
+  var _clientes = [];
+
+  async function carregarClientes() {
+    var el = document.getElementById('clientes-lista');
+    if (!el) return;
+    el.innerHTML = '<div class="carregando">Carregando clientes...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getClientes' });
+      if (!r.ok) { el.innerHTML = '<p class="texto-vazio">Erro ao carregar clientes.</p>'; return; }
+      _clientes = r.clientes || [];
+      if (!_clientes.length) {
+        el.innerHTML = '<p class="texto-vazio">Nenhum cliente cadastrado.</p>';
+        return;
+      }
+      var html = '<table><thead><tr><th>Nome</th><th>Telefone</th><th>Limite</th><th>Saldo devedor</th><th>Ações</th></tr></thead><tbody>';
+      _clientes.forEach(function (c) {
+        var saldoCls = c.saldo > 0 ? 'style="color:var(--erro)"' : '';
+        html += '<tr>'
+          + '<td>' + esc(c.nome) + '</td>'
+          + '<td>' + esc(c.telefone || '—') + '</td>'
+          + '<td>' + moeda(c.limiteFiado || 0) + '</td>'
+          + '<td ' + saldoCls + '>' + moeda(c.saldo || 0) + '</td>'
+          + '<td><button class="btn-sm btn-editar-cliente" data-id="' + esc(c.id) + '">✏️</button>'
+          + (c.saldo > 0 ? '<button class="btn-sm btn-cobrar-fiado" data-id="' + esc(c.id) + '" style="margin-left:4px">💸</button>' : '')
+          + '</td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<p class="texto-vazio">Sem conexão. Tente novamente.</p>';
+    }
+  }
+
+  document.getElementById('btn-novo-cliente') && document.getElementById('btn-novo-cliente').addEventListener('click', function () {
+    _abrirModalCliente(null);
+  });
+
+  var _clientesBuscaInput = document.getElementById('clientes-busca');
+  if (_clientesBuscaInput) {
+    _clientesBuscaInput.addEventListener('input', function () {
+      var q = this.value.toLowerCase();
+      var el = document.getElementById('clientes-lista');
+      if (!el) return;
+      var linhas = el.querySelectorAll('tbody tr');
+      linhas.forEach(function (tr) {
+        tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.btn-editar-cliente');
+    if (btn) {
+      var c = _clientes.find(function (x) { return x.id === btn.dataset.id; });
+      if (c) _abrirModalCliente(c);
+    }
+    var btnCobrar = e.target.closest('.btn-cobrar-fiado');
+    if (btnCobrar) {
+      var c2 = _clientes.find(function (x) { return x.id === btnCobrar.dataset.id; });
+      if (c2) _abrirModalReceberFiado(c2);
+    }
+  });
+
+  function _abrirModalCliente(cliente) {
+    document.getElementById('modal-cliente-titulo').textContent = cliente ? '✏️ Editar Cliente' : '👤 Novo Cliente';
+    document.getElementById('cliente-id').value        = cliente ? cliente.id : '';
+    document.getElementById('cliente-nome').value      = cliente ? (cliente.nome || '') : '';
+    document.getElementById('cliente-cpf').value       = cliente ? (cliente.cpf || '') : '';
+    document.getElementById('cliente-telefone').value  = cliente ? (cliente.telefone || '') : '';
+    document.getElementById('cliente-email').value     = cliente ? (cliente.email || '') : '';
+    document.getElementById('cliente-limite').value    = cliente ? (cliente.limiteFiado || '') : '';
+    document.getElementById('cliente-erro').classList.add('oculto');
+    document.getElementById('modal-cliente').classList.remove('oculto');
+    document.getElementById('cliente-nome').focus();
+  }
+
+  document.getElementById('btn-salvar-cliente').addEventListener('click', async function () {
+    var nome = document.getElementById('cliente-nome').value.trim();
+    if (!nome) {
+      var erEl = document.getElementById('cliente-erro');
+      erEl.textContent = 'Nome é obrigatório.';
+      erEl.classList.remove('oculto');
+      return;
+    }
+    var btn = document.getElementById('btn-salvar-cliente');
+    btn.disabled = true;
+    btn.textContent = 'Salvando...';
+    try {
+      var r = await chamarGas({
+        acao: 'salvarCliente',
+        id:         document.getElementById('cliente-id').value || undefined,
+        nome:       nome,
+        cpf:        document.getElementById('cliente-cpf').value.trim(),
+        telefone:   document.getElementById('cliente-telefone').value.trim(),
+        email:      document.getElementById('cliente-email').value.trim(),
+        limiteFiado: parseFloat(document.getElementById('cliente-limite').value) || 0,
+      });
+      if (!r.ok) {
+        var erEl2 = document.getElementById('cliente-erro');
+        erEl2.textContent = r.erro || 'Erro ao salvar.';
+        erEl2.classList.remove('oculto');
+        return;
+      }
+      document.getElementById('modal-cliente').classList.add('oculto');
+      mostrarToast('✅ Cliente salvo!');
+      carregarClientes();
+      _atualizarDashboardFiado();
+    } catch (err) {
+      var erEl3 = document.getElementById('cliente-erro');
+      erEl3.textContent = 'Sem conexão. Tente novamente.';
+      erEl3.classList.remove('oculto');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Salvar';
+    }
+  });
+
+  // ─────────────────────────────
+  // RECEBER FIADO
+  // ─────────────────────────────
+  async function carregarDevedores() {
+    var el = document.getElementById('devedores-lista');
+    if (!el) return;
+    el.innerHTML = '<div class="carregando">Carregando...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getDevedores' });
+      if (!r.ok) { el.innerHTML = '<p class="texto-vazio">Erro ao carregar.</p>'; return; }
+      var lista = r.clientes || [];
+      if (!lista.length) {
+        el.innerHTML = '<p class="texto-vazio">Nenhum cliente com fiado em aberto. 🎉</p>';
+        return;
+      }
+      var html = '<table><thead><tr><th>Nome</th><th>Telefone</th><th>Saldo devedor</th><th>Ação</th></tr></thead><tbody>';
+      lista.forEach(function (c) {
+        html += '<tr>'
+          + '<td>' + esc(c.nome) + '</td>'
+          + '<td>' + esc(c.telefone || '—') + '</td>'
+          + '<td style="color:var(--erro)">' + moeda(c.saldo) + '</td>'
+          + '<td><button class="btn-sm btn-cobrar-fiado" data-id="' + esc(c.id) + '">Receber 💸</button></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      el.innerHTML = html;
+      // guardar em _clientes para o delegate de clique funcionar
+      lista.forEach(function (c) {
+        if (!_clientes.find(function (x) { return x.id === c.id; })) _clientes.push(c);
+        else Object.assign(_clientes.find(function (x) { return x.id === c.id; }), c);
+      });
+    } catch (err) {
+      el.innerHTML = '<p class="texto-vazio">Sem conexão. Tente novamente.</p>';
+    }
+  }
+
+  function _abrirModalReceberFiado(cliente) {
+    document.getElementById('fiado-cliente-id').value  = cliente.id;
+    document.getElementById('fiado-cliente-nome').textContent   = cliente.nome;
+    document.getElementById('fiado-cliente-saldo').textContent  = 'Saldo devedor: ' + moeda(cliente.saldo);
+    document.getElementById('fiado-valor').value = '';
+    document.getElementById('fiado-obs').value   = '';
+    document.getElementById('fiado-erro').classList.add('oculto');
+    document.getElementById('modal-receber-fiado').classList.remove('oculto');
+    document.getElementById('fiado-valor').focus();
+  }
+
+  document.getElementById('btn-confirmar-fiado').addEventListener('click', async function () {
+    var valor = parseFloat(document.getElementById('fiado-valor').value);
+    if (!valor || valor <= 0) {
+      var erEl = document.getElementById('fiado-erro');
+      erEl.textContent = 'Informe um valor válido.';
+      erEl.classList.remove('oculto');
+      return;
+    }
+    var btn = document.getElementById('btn-confirmar-fiado');
+    btn.disabled = true;
+    btn.textContent = 'Confirmando...';
+    try {
+      var r = await chamarGas({
+        acao:       'receberFiado',
+        clienteId:  document.getElementById('fiado-cliente-id').value,
+        valor:      valor,
+        obs:        document.getElementById('fiado-obs').value.trim(),
+        usuarioId:  estado.usuario.id,
+        usuarioNome: estado.usuario.nome,
+      });
+      if (!r.ok) {
+        var erEl2 = document.getElementById('fiado-erro');
+        erEl2.textContent = r.erro || 'Erro ao registrar.';
+        erEl2.classList.remove('oculto');
+        return;
+      }
+      document.getElementById('modal-receber-fiado').classList.add('oculto');
+      mostrarToast('✅ Recebimento registrado!');
+      carregarDevedores();
+      _atualizarDashboardFiado();
+    } catch (err) {
+      var erEl3 = document.getElementById('fiado-erro');
+      erEl3.textContent = 'Sem conexão. Tente novamente.';
+      erEl3.classList.remove('oculto');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Confirmar recebimento';
+    }
+  });
+
+  async function _atualizarDashboardFiado() {
+    try {
+      var r = await chamarGas({ acao: 'getDevedores' });
+      if (!r.ok) return;
+      var lista = r.clientes || [];
+      var total = lista.reduce(function (s, c) { return s + (c.saldo || 0); }, 0);
+      var elTile = document.getElementById('dash-fiado-sub');
+      if (elTile) elTile.textContent = lista.length + ' devedor' + (lista.length !== 1 ? 'es' : '') + ' · ' + moeda(total);
+    } catch (_) {}
+  }
+
+  // ─────────────────────────────
+  // PDV — FIADO
+  // ─────────────────────────────
+  var _clienteSelecionadoId = null;
+
+  (function _inicializarFiadoPdv() {
+    var inputBusca = document.getElementById('pag-fiado-busca');
+    if (!inputBusca) return;
+    var _sugestoes = document.getElementById('pag-fiado-sugestoes');
+
+    inputBusca.addEventListener('input', async function () {
+      var q = inputBusca.value.trim();
+      _clienteSelecionadoId = null;
+      document.getElementById('pag-fiado-saldo').textContent = '';
+      if (q.length < 2) { _sugestoes.innerHTML = ''; _sugestoes.classList.add('oculto'); return; }
+      try {
+        var r = await chamarGas({ acao: 'buscarCliente', q: q });
+        if (!r.ok || !r.clientes || !r.clientes.length) {
+          _sugestoes.innerHTML = '<div class="autocomplete-item">Nenhum cliente encontrado</div>';
+        } else {
+          _sugestoes.innerHTML = r.clientes.map(function (c) {
+            return '<div class="autocomplete-item" data-id="' + esc(c.id) + '" data-nome="' + esc(c.nome) + '" data-saldo="' + (c.saldo || 0) + '">'
+              + esc(c.nome) + (c.telefone ? ' · ' + esc(c.telefone) : '') + '</div>';
+          }).join('');
+        }
+        _sugestoes.classList.remove('oculto');
+      } catch (_) {}
+    });
+
+    _sugestoes.addEventListener('click', function (e) {
+      var item = e.target.closest('.autocomplete-item');
+      if (!item || !item.dataset.id) return;
+      _clienteSelecionadoId = item.dataset.id;
+      inputBusca.value = item.dataset.nome;
+      var saldo = parseFloat(item.dataset.saldo) || 0;
+      var saldoEl = document.getElementById('pag-fiado-saldo');
+      saldoEl.textContent = saldo > 0 ? 'Saldo devedor atual: ' + moeda(saldo) : 'Sem fiado em aberto';
+      _sugestoes.innerHTML = '';
+      _sugestoes.classList.add('oculto');
+      atualizarBotaoConfirmar();
+    });
+
+    // esconder sugestões ao clicar fora
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('#pag-fiado-area')) {
+        _sugestoes.innerHTML = '';
+        _sugestoes.classList.add('oculto');
+      }
+    });
+  })();
+
+  // ─────────────────────────────
+  // INVENTÁRIO
+  // ─────────────────────────────
+  async function carregarInventario() {
+    var el = document.getElementById('inventario-lista');
+    if (!el) return;
+    el.innerHTML = '<div class="carregando">Carregando produtos...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getEstoque' });
+      if (!r.ok) { el.innerHTML = '<p class="texto-vazio">Erro ao carregar.</p>'; return; }
+      var prods = (r.produtos || []).filter(function (p) { return p.ativo !== false; });
+      if (!prods.length) { el.innerHTML = '<p class="texto-vazio">Nenhum produto cadastrado.</p>'; return; }
+      prods.sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome)); });
+      var html = '<div style="font-size:0.8rem;color:var(--texto2);margin-bottom:8px">Preencha a contagem física e clique em Salvar inventário.</div>'
+        + '<table><thead><tr><th>Produto</th><th>Sistema</th><th>Contagem</th></tr></thead><tbody>';
+      prods.forEach(function (p) {
+        html += '<tr>'
+          + '<td>' + esc(p.nome) + '</td>'
+          + '<td>' + (p.estoque || 0) + ' ' + esc(p.unidade || 'un') + '</td>'
+          + '<td><input type="number" class="inv-contagem" inputmode="decimal" step="0.001" min="0" data-id="' + esc(p.id) + '" placeholder="—" style="width:70px"></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<p class="texto-vazio">Sem conexão. Tente novamente.</p>';
+    }
+  }
+
+  var btnSalvarInv = document.getElementById('btn-confirmar-inventario');
+  if (btnSalvarInv) {
+    btnSalvarInv.addEventListener('click', async function () {
+      var itens = [];
+      document.querySelectorAll('.inv-contagem').forEach(function (inp) {
+        var v = inp.value.trim();
+        if (v !== '' && !isNaN(parseFloat(v))) {
+          itens.push({ produtoId: inp.dataset.id, contagem: parseFloat(v) });
+        }
+      });
+      if (!itens.length) { mostrarToast('⚠️ Nenhuma contagem preenchida.'); return; }
+      btnSalvarInv.disabled = true;
+      btnSalvarInv.textContent = 'Salvando...';
+      try {
+        var r = await chamarGas({
+          acao: 'registrarInventario',
+          itens: itens,
+          usuarioId: estado.usuario.id,
+          usuarioNome: estado.usuario.nome,
+        });
+        if (!r.ok) { mostrarToast('❌ ' + (r.erro || 'Erro ao salvar.')); return; }
+        mostrarToast('✅ Inventário salvo! ' + r.ajustes + ' ajuste(s) aplicado(s).');
+        carregarInventario();
+      } catch (err) {
+        mostrarToast('❌ Sem conexão. Tente novamente.');
+      } finally {
+        btnSalvarInv.disabled = false;
+        btnSalvarInv.textContent = '✔ Confirmar ajustes';
+      }
+    });
+  }
+
+  // ─────────────────────────────
+  // SUGESTÃO DE REPOSIÇÃO (dashboard tile)
+  // ─────────────────────────────
+  async function carregarSugestaoReposicao() {
+    var el = document.getElementById('dash-reposicao');
+    if (!el) return;
+    try {
+      var r = await chamarGas({ acao: 'getEstoque' });
+      if (!r.ok) return;
+      var criticos = (r.produtos || []).filter(function (p) {
+        return p.ativo !== false && p.estoqueMinimo > 0 && p.estoque <= p.estoqueMinimo;
+      });
+      el.textContent = criticos.length
+        ? criticos.length + ' produto' + (criticos.length !== 1 ? 's' : '') + ' abaixo do mínimo'
+        : 'Estoque OK ✅';
+      el.style.color = criticos.length ? 'var(--erro)' : '';
+    } catch (_) {}
+  }
+
+  // ─────────────────────────────
+  // IMPORTAR CSV
+  // ─────────────────────────────
+  var _csvParsed = [];
+
+  var inputCsv = document.getElementById('csv-arquivo');
+  if (inputCsv) {
+    inputCsv.addEventListener('change', function () {
+      _csvParsed = [];
+      var preview = document.getElementById('csv-preview');
+      var btnImp  = document.getElementById('btn-confirmar-importar');
+      var erEl    = document.getElementById('csv-erro');
+      erEl.classList.add('oculto');
+      var file = inputCsv.files[0];
+      if (!file) { preview.textContent = ''; btnImp.disabled = true; return; }
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          _csvParsed = _parseCsv(e.target.result);
+          if (!_csvParsed.length) throw new Error('Nenhum produto encontrado no arquivo.');
+          preview.textContent = _csvParsed.length + ' produto(s) encontrado(s). Ex: ' + _csvParsed.slice(0, 3).map(function (p) { return p.nome; }).join(', ');
+          btnImp.disabled = false;
+        } catch (ex) {
+          preview.textContent = '';
+          erEl.textContent = ex.message;
+          erEl.classList.remove('oculto');
+          btnImp.disabled = true;
+        }
+      };
+      reader.readAsText(file, 'UTF-8');
+    });
+  }
+
+  function _parseCsv(texto) {
+    var linhas = texto.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    if (linhas.length < 2) throw new Error('CSV vazio ou sem dados.');
+    var cabecalho = linhas[0].split(';').map(function (h) { return h.trim().toLowerCase(); });
+    if (cabecalho.indexOf('nome') === -1 && cabecalho.indexOf('name') === -1)
+      throw new Error('Coluna "nome" não encontrada. Verifique o cabeçalho do CSV.');
+    var idx = {
+      nome:          cabecalho.indexOf('nome') !== -1 ? cabecalho.indexOf('nome') : cabecalho.indexOf('name'),
+      precoVenda:    Math.max(cabecalho.indexOf('precovenda'), cabecalho.indexOf('preco_venda'), cabecalho.indexOf('preco')),
+      precoCusto:    Math.max(cabecalho.indexOf('precocusto'), cabecalho.indexOf('preco_custo'), cabecalho.indexOf('custo')),
+      codigoBarras:  Math.max(cabecalho.indexOf('codigobarras'), cabecalho.indexOf('codigo_barras'), cabecalho.indexOf('codigo')),
+      estoque:       cabecalho.indexOf('estoque'),
+      estoqueMinimo: Math.max(cabecalho.indexOf('estoqueminimo'), cabecalho.indexOf('estoque_minimo'), cabecalho.indexOf('minimo')),
+      categoria:     cabecalho.indexOf('categoria'),
+      unidade:       cabecalho.indexOf('unidade'),
+    };
+    return linhas.slice(1).map(function (l) {
+      var cols = l.split(';');
+      var obj = { nome: (cols[idx.nome] || '').trim() };
+      if (!obj.nome) return null;
+      function _n(i) { return i >= 0 ? parseFloat((cols[i] || '').replace(',', '.')) || 0 : 0; }
+      function _s(i) { return i >= 0 ? (cols[i] || '').trim() : ''; }
+      obj.precoVenda    = _n(idx.precoVenda);
+      obj.precoCusto    = _n(idx.precoCusto);
+      obj.codigoBarras  = _s(idx.codigoBarras);
+      obj.estoque       = _n(idx.estoque);
+      obj.estoqueMinimo = _n(idx.estoqueMinimo);
+      obj.categoria     = _s(idx.categoria);
+      obj.unidade       = _s(idx.unidade) || 'un';
+      return obj;
+    }).filter(Boolean);
+  }
+
+  var btnConfImp = document.getElementById('btn-confirmar-importar');
+  if (btnConfImp) {
+    btnConfImp.addEventListener('click', async function () {
+      if (!_csvParsed.length) return;
+      btnConfImp.disabled = true;
+      btnConfImp.textContent = 'Importando...';
+      var erEl = document.getElementById('csv-erro');
+      erEl.classList.add('oculto');
+      try {
+        var r = await chamarGas({ acao: 'importarProdutos', produtos: _csvParsed });
+        if (!r.ok) {
+          erEl.textContent = r.erro || 'Erro ao importar.';
+          erEl.classList.remove('oculto');
+          return;
+        }
+        document.getElementById('modal-importar-csv').classList.add('oculto');
+        mostrarToast('✅ ' + r.inseridos + ' inserido(s), ' + r.atualizados + ' atualizado(s).');
+        _csvParsed = [];
+        document.getElementById('csv-arquivo').value = '';
+        document.getElementById('csv-preview').textContent = '';
+        carregarEstoque();
+      } catch (err) {
+        erEl.textContent = 'Sem conexão. Tente novamente.';
+        erEl.classList.remove('oculto');
+      } finally {
+        btnConfImp.disabled = false;
+        btnConfImp.textContent = 'Importar produtos';
+      }
+    });
   }
 
   // ─────────────────────────────

@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.6 — 2026-12-17
+// Versão 2.7 — 2026-12-17
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.6', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.7', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── Rotas admin (token especial, sem cliente específico) ──
@@ -90,7 +90,7 @@ function _rotear(p) {
       if (hoje > venc) diasAtraso = Math.floor((hoje - venc) / 86400000);
     }
     if (diasAtraso > 30) return { ok: false, bloqueado: true, diasAtraso: diasAtraso, erro: 'Conta suspensa por inadimplência ('+diasAtraso+'d). Regularize pelo suporte I.Merca.' };
-    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda','registrarPerda'];
+    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda','registrarPerda','salvarCliente','receberFiado','registrarInventario','importarProdutos'];
     if (diasAtraso >= 16 && acoesEscrita.indexOf(acao) >= 0) {
       return { ok: false, somenteLeituira: true, diasAtraso: diasAtraso, erro: 'Conta em modo leitura por atraso. Regularize para continuar registrando.' };
     }
@@ -132,6 +132,14 @@ function _rotear(p) {
       case 'getVendasLista':       return getVendasLista(p, ss);
       case 'registrarPerda':       return registrarPerda(p, ss);
       case 'getCurvaABC':          return getCurvaABC(p, ss);
+      // ── Fase 4 ──
+      case 'getClientes':          return getClientes(p, ss);
+      case 'salvarCliente':        return salvarCliente(p, ss);
+      case 'buscarCliente':        return buscarCliente(p, ss);
+      case 'getDevedores':         return getDevedores(p, ss);
+      case 'receberFiado':         return receberFiado(p, ss);
+      case 'registrarInventario':  return registrarInventario(p, ss);
+      case 'importarProdutos':     return importarProdutos(p, ss);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
@@ -606,6 +614,10 @@ function registrarVenda(p, ss) {
     for (var fi = 0; fi < p.itens.length; fi++) {
       _fifoDeductLotes(p.itens[fi].produtoId, p.itens[fi].qtd, abaLotes, linhasLotes);
     }
+  }
+  // fiado: atualiza saldo devedor do cliente
+  if (p.formaPagamento === 'fiado' && p.clienteId) {
+    _atualizarSaldoCliente(ss, p.clienteId, parseFloat(p.total));
   }
   return { ok: true, vendaId: id, horario: agora };
 }
@@ -1243,6 +1255,194 @@ function inicializarMaster() {
 // INICIALIZAÇÃO DAS ABAS DO CLIENTE
 // ─────────────────────────────────────────
 
+// ─────────────────────────────────────────
+// FASE 4 — CLIENTES E FIADO
+// ─────────────────────────────────────────
+
+var CLIENTES_COLS = ['id','nome','cpf','telefone','email','limiteFiado','saldo','ativo','criadoEm','updatedAt'];
+
+function _mapCliente(l) {
+  return { id:l[0], nome:l[1], cpf:l[2], telefone:l[3], email:l[4],
+           limiteFiado:parseFloat(l[5])||0, saldo:parseFloat(l[6])||0,
+           ativo:l[7]!==false, criadoEm:l[8], updatedAt:l[9] };
+}
+
+function getClientes(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  var aba = _abaOuCriar(ss, 'Clientes', CLIENTES_COLS);
+  var linhas = aba.getDataRange().getValues();
+  var clientes = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0] || linhas[i][7] === false) continue;
+    clientes.push(_mapCliente(linhas[i]));
+  }
+  clientes.sort(function(a,b){ return a.nome.localeCompare(b.nome); });
+  return { ok: true, clientes: clientes };
+}
+
+function salvarCliente(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  _exigir(p, ['nome']);
+  var aba = _abaOuCriar(ss, 'Clientes', CLIENTES_COLS);
+  var linhas = aba.getDataRange().getValues();
+  var agora = new Date().toISOString();
+  if (p.id) {
+    for (var i = 1; i < linhas.length; i++) {
+      if (linhas[i][0] === p.id) {
+        aba.getRange(i+1,1,1,10).setValues([[p.id, p.nome, p.cpf||'', p.telefone||'', p.email||'',
+          parseFloat(p.limiteFiado)||0, parseFloat(linhas[i][6])||0,
+          p.ativo !== false, linhas[i][8], agora]]);
+        return { ok: true, id: p.id };
+      }
+    }
+    return { ok: false, erro: 'Cliente não encontrado.' };
+  }
+  var novoId = Utilities.getUuid();
+  aba.appendRow([novoId, p.nome, p.cpf||'', p.telefone||'', p.email||'',
+    parseFloat(p.limiteFiado)||0, 0, true, agora, agora]);
+  return { ok: true, id: novoId };
+}
+
+function getDevedores(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa']);
+  var aba = _abaOuCriar(ss, 'Clientes', CLIENTES_COLS);
+  var linhas = aba.getDataRange().getValues();
+  var devedores = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0] || linhas[i][7] === false) continue;
+    if (parseFloat(linhas[i][6]) > 0) devedores.push(_mapCliente(linhas[i]));
+  }
+  devedores.sort(function(a,b){ return b.saldo - a.saldo; });
+  return { ok: true, devedores: devedores };
+}
+
+function receberFiado(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa']);
+  _exigir(p, ['clienteId','valor']);
+  var valor = parseFloat(p.valor);
+  if (valor <= 0) throw new Error('Valor deve ser maior que zero.');
+  _atualizarSaldoCliente(ss, p.clienteId, -valor);
+  // registra no StockMovements como crédito de fiado
+  _aba(ss,'StockMovements').appendRow([Utilities.getUuid(), p.clienteId, 'recebimento_fiado',
+    valor, p.observacao||'Recebimento de fiado', p.operadorId||'', new Date().toISOString()]);
+  return { ok: true };
+}
+
+function _atualizarSaldoCliente(ss, clienteId, delta) {
+  var aba = _abaOuCriar(ss, 'Clientes', CLIENTES_COLS);
+  var linhas = aba.getDataRange().getValues();
+  for (var i = 1; i < linhas.length; i++) {
+    if (linhas[i][0] === clienteId) {
+      var novoSaldo = Math.max(0, (parseFloat(linhas[i][6])||0) + delta);
+      aba.getRange(i+1, 7).setValue(novoSaldo);
+      aba.getRange(i+1, 10).setValue(new Date().toISOString());
+      return;
+    }
+  }
+}
+
+// busca rápida de cliente para o PDV (fiado)
+function buscarCliente(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa']);
+  var q = (p.q || '').toLowerCase().trim();
+  if (q.length < 2) return { ok: true, clientes: [] };
+  var aba = _abaOuCriar(ss, 'Clientes', CLIENTES_COLS);
+  var linhas = aba.getDataRange().getValues();
+  var resultado = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (!linhas[i][0] || linhas[i][7] === false) continue;
+    if (String(linhas[i][1]).toLowerCase().indexOf(q) >= 0 ||
+        String(linhas[i][2]).indexOf(q) >= 0 ||
+        String(linhas[i][3]).indexOf(q) >= 0) {
+      resultado.push(_mapCliente(linhas[i]));
+      if (resultado.length >= 8) break;
+    }
+  }
+  return { ok: true, clientes: resultado };
+}
+
+// ─────────────────────────────────────────
+// FASE 4 — INVENTÁRIO
+// ─────────────────────────────────────────
+
+function registrarInventario(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  _exigir(p, ['itens']);
+  if (!p.itens || !p.itens.length) return { ok: false, erro: 'Nenhum item informado.' };
+  var abaProd = _aba(ss, 'Products');
+  var linhasProd = abaProd.getDataRange().getValues();
+  var abaMov = _aba(ss, 'StockMovements');
+  var agora = new Date().toISOString();
+  var ajustados = 0;
+  for (var j = 0; j < p.itens.length; j++) {
+    var item = p.itens[j];
+    var qtdFisica = parseFloat(item.qtdFisica);
+    if (isNaN(qtdFisica) || qtdFisica < 0) continue;
+    for (var k = 1; k < linhasProd.length; k++) {
+      if (linhasProd[k][0] === item.produtoId) {
+        var estoqueAtual = parseFloat(linhasProd[k][7]) || 0;
+        var diferenca = qtdFisica - estoqueAtual;
+        if (diferenca === 0) break;
+        abaProd.getRange(k+1, 8).setValue(qtdFisica);
+        linhasProd[k][7] = qtdFisica;
+        abaMov.appendRow([Utilities.getUuid(), item.produtoId,
+          diferenca > 0 ? 'ajuste_positivo' : 'ajuste_negativo',
+          Math.abs(diferenca), 'Inventário: ' + estoqueAtual + ' → ' + qtdFisica,
+          p.operadorId || '', agora]);
+        ajustados++;
+        break;
+      }
+    }
+  }
+  return { ok: true, ajustados: ajustados };
+}
+
+// ─────────────────────────────────────────
+// FASE 4 — IMPORTAÇÃO DE CATÁLOGO CSV
+// ─────────────────────────────────────────
+
+function importarProdutos(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  _exigir(p, ['itens']);
+  if (!p.itens || !p.itens.length) return { ok: false, erro: 'Nenhum item.' };
+  var abaProd = _aba(ss, 'Products');
+  var linhasProd = abaProd.getDataRange().getValues();
+  var agora = new Date().toISOString();
+  var inseridos = 0, atualizados = 0;
+  for (var j = 0; j < p.itens.length; j++) {
+    var item = p.itens[j];
+    if (!item.nome) continue;
+    var encontrado = false;
+    for (var k = 1; k < linhasProd.length; k++) {
+      var matchCodigo = item.codigoBarras && linhasProd[k][1] === item.codigoBarras;
+      var matchNome   = !item.codigoBarras && linhasProd[k][2].toLowerCase() === item.nome.toLowerCase();
+      if (matchCodigo || matchNome) {
+        // atualiza preço e estoque, mantém id e histórico
+        abaProd.getRange(k+1, 3).setValue(item.nome);
+        abaProd.getRange(k+1, 4).setValue(item.categoria || linhasProd[k][3]);
+        if (item.precoCusto) abaProd.getRange(k+1, 6).setValue(parseFloat(item.precoCusto)||0);
+        abaProd.getRange(k+1, 7).setValue(parseFloat(item.precoVenda)||0);
+        if (item.estoque !== undefined) abaProd.getRange(k+1, 8).setValue(parseFloat(item.estoque)||0);
+        abaProd.getRange(k+1, 11).setValue(agora);
+        linhasProd[k][2] = item.nome;
+        atualizados++;
+        encontrado = true;
+        break;
+      }
+    }
+    if (!encontrado) {
+      var novoId = Utilities.getUuid();
+      var novaLinha = [novoId, item.codigoBarras||'', item.nome, item.categoria||'',
+        item.unidade||'un', parseFloat(item.precoCusto)||0, parseFloat(item.precoVenda)||0,
+        parseFloat(item.estoque)||0, parseFloat(item.estoqueMinimo)||0, true, agora, ''];
+      abaProd.appendRow(novaLinha);
+      linhasProd.push(novaLinha);
+      inseridos++;
+    }
+  }
+  return { ok: true, inseridos: inseridos, atualizados: atualizados };
+}
+
 function _inicializarAbasCliente(ss, nomeLoja, cnpj) {
   var abas = {
     Config:         ['chave','valor'],
@@ -1257,7 +1457,8 @@ function _inicializarAbasCliente(ss, nomeLoja, cnpj) {
     Lotes:            ['id','produtoId','codigoBarras','numero','dataValidade','quantidade','dataEntrada','fornecedor','notaFiscal','updatedAt'],
     Recebimentos:     ['id','data','operadorId','operadorNome','fornecedor','notaFiscal','totalItens','createdAt'],
     RecebimentoItens: ['id','recebimentoId','produtoId','produtoNome','quantidade','precoCusto','loteNumero','dataValidade','createdAt'],
-    MovCaixa:         ['id','caixaId','operadorId','operadorNome','tipo','valor','motivo','dataHora']
+    MovCaixa:         ['id','caixaId','operadorId','operadorNome','tipo','valor','motivo','dataHora'],
+    Clientes:         ['id','nome','cpf','telefone','email','limiteFiado','saldo','ativo','criadoEm','updatedAt']
   };
   for (var nome in abas) {
     var aba = ss.getSheetByName(nome) || ss.insertSheet(nome);

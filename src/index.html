@@ -87,6 +87,9 @@
       <li><a href="#relatorios" class="nav-item" data-tela="relatorios">📊 Relatórios</a></li>
       <li class="apenas-estoque-acima"><a href="#recebimento" class="nav-item" data-tela="recebimento">📥 Recebimento</a></li>
       <li class="apenas-estoque-acima"><a href="#rodizio" class="nav-item" data-tela="rodizio">🔄 Rodízio</a></li>
+      <li class="apenas-estoque-acima"><a href="#inventario" class="nav-item" data-tela="inventario">📋 Inventário</a></li>
+      <li class="apenas-admin-gerente"><a href="#clientes" class="nav-item" data-tela="clientes">👤 Clientes</a></li>
+      <li class="apenas-admin-gerente"><a href="#receber-fiado" class="nav-item" data-tela="receber-fiado">💸 Receber fiado</a></li>
       <li class="apenas-admin"><a href="#usuarios" class="nav-item" data-tela="usuarios">👥 Usuários</a></li>
       <li class="apenas-admin"><a href="#configuracoes" class="nav-item" data-tela="configuracoes">⚙️ Configurações</a></li>
     </ul>
@@ -152,6 +155,16 @@
           <div class="tile-ico">🔄</div>
           <div class="tile-nome">Rodízio</div>
           <div class="tile-sub" id="dash-rodizio-sub">Verificar lotes</div>
+        </div>
+        <div class="tile cinza apenas-admin-gerente" data-nav="clientes">
+          <div class="tile-ico">👤</div>
+          <div class="tile-nome">Clientes</div>
+          <div class="tile-sub" id="dash-fiado-sub">Ver devedores</div>
+        </div>
+        <div class="tile cinza apenas-estoque-acima" data-nav="inventario">
+          <div class="tile-ico">📋</div>
+          <div class="tile-nome">Inventário</div>
+          <div class="tile-sub" id="dash-reposicao">Contagem física</div>
         </div>
         <div class="tile cinza apenas-admin" data-nav="usuarios">
           <div class="tile-ico">👥</div>
@@ -221,6 +234,7 @@
         <div style="display:flex;gap:8px;align-items:center">
           <button id="btn-novo-produto" class="btn-primario btn-sm apenas-admin-gerente">+ Novo produto</button>
           <button id="btn-perda-estoque" class="btn-secundario btn-sm apenas-admin-gerente">📉 Registrar perda</button>
+          <button id="btn-importar-csv" class="btn-secundario btn-sm apenas-admin" onclick="document.getElementById('modal-importar-csv').classList.remove('oculto')">📂 Importar CSV</button>
         </div>
       </div>
       <div class="filtro-row">
@@ -376,6 +390,42 @@
       </div>
     </div>
 
+    <!-- ======= CLIENTES ======= -->
+    <div id="tela-clientes" class="tela-conteudo oculta apenas-admin-gerente">
+      <div class="page-header">
+        <h2>👤 Clientes</h2>
+        <button id="btn-novo-cliente" class="btn-primario btn-sm">+ Novo</button>
+      </div>
+      <div class="campo" style="margin-bottom:12px">
+        <input type="search" id="clientes-busca" placeholder="Buscar por nome, CPF ou telefone..." style="width:100%">
+      </div>
+      <div id="clientes-lista" class="tabela-container">
+        <div class="carregando">Carregando...</div>
+      </div>
+    </div>
+
+    <!-- ======= RECEBER FIADO ======= -->
+    <div id="tela-receber-fiado" class="tela-conteudo oculta apenas-admin-gerente">
+      <div class="page-header">
+        <h2>💸 Receber Fiado</h2>
+      </div>
+      <div id="devedores-lista" class="tabela-container">
+        <div class="carregando">Carregando...</div>
+      </div>
+    </div>
+
+    <!-- ======= INVENTÁRIO ======= -->
+    <div id="tela-inventario" class="tela-conteudo oculta apenas-estoque-acima">
+      <div class="page-header">
+        <h2>📋 Inventário</h2>
+        <button id="btn-confirmar-inventario" class="btn-primario btn-sm">✔ Confirmar ajustes</button>
+      </div>
+      <p style="font-size:0.85rem;color:var(--texto2);margin-bottom:12px">Preencha a quantidade física contada. Apenas campos alterados serão ajustados no estoque.</p>
+      <div id="inventario-lista" class="tabela-container">
+        <div class="carregando">Carregando...</div>
+      </div>
+    </div>
+
   </main>
 </div>
 
@@ -398,6 +448,17 @@
         <button class="btn-forma" data-forma="cartao_credito">💳 Crédito</button>
         <button class="btn-forma" data-forma="pix">📱 Pix</button>
         <button class="btn-forma" data-forma="misto">🔀 Misto</button>
+        <button class="btn-forma apenas-admin-gerente" data-forma="fiado">📒 Fiado</button>
+      </div>
+      <div id="pag-fiado-area" class="pag-area oculto">
+        <div class="campo" style="position:relative">
+          <label>Cliente (nome ou CPF)</label>
+          <input type="text" id="pag-fiado-busca" autocomplete="off" placeholder="Buscar cliente...">
+          <input type="hidden" id="pag-fiado-cliente-id">
+          <input type="hidden" id="pag-fiado-cliente-nome">
+          <div id="pag-fiado-sugestoes" class="autocomplete-lista oculto"></div>
+        </div>
+        <p id="pag-fiado-saldo" style="font-size:0.85rem;color:var(--texto2);margin-top:4px"></p>
       </div>
       <div id="pag-dinheiro-area" class="pag-area oculto">
         <div class="campo">
@@ -753,6 +814,66 @@
       </div>
       <div id="cancelar-erro" class="erro-inline oculto"></div>
       <button id="btn-confirmar-cancelar-venda" class="btn-critico btn-bloco">Cancelar venda</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Novo/Editar Cliente -->
+<div id="modal-cliente" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-cliente-titulo">👤 Novo Cliente</h3>
+      <button class="btn-fechar-modal" data-modal="modal-cliente">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <input type="hidden" id="cliente-id">
+      <div class="campo"><label>Nome *</label><input type="text" id="cliente-nome" placeholder="Nome completo"></div>
+      <div class="campo"><label>CPF</label><input type="text" id="cliente-cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></div>
+      <div class="campo"><label>Telefone</label><input type="tel" id="cliente-telefone" inputmode="tel" placeholder="(00) 00000-0000"></div>
+      <div class="campo"><label>E-mail</label><input type="email" id="cliente-email" placeholder="email@exemplo.com"></div>
+      <div class="campo"><label>Limite de fiado (R$)</label><input type="number" id="cliente-limite" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></div>
+      <div id="cliente-erro" class="erro-inline oculto"></div>
+      <button id="btn-salvar-cliente" class="btn-primario btn-bloco">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Receber Fiado -->
+<div id="modal-receber-fiado" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>💸 Receber Fiado</h3>
+      <button class="btn-fechar-modal" data-modal="modal-receber-fiado">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <input type="hidden" id="fiado-cliente-id">
+      <p id="fiado-cliente-nome" style="font-weight:600;margin-bottom:4px"></p>
+      <p id="fiado-cliente-saldo" style="color:var(--texto2);font-size:0.9rem;margin-bottom:12px"></p>
+      <div class="campo"><label>Valor recebido (R$) *</label><input type="number" id="fiado-valor" inputmode="decimal" step="0.01" min="0.01" placeholder="0,00"></div>
+      <div class="campo"><label>Observação</label><input type="text" id="fiado-obs" placeholder="Ex: Dinheiro, Pix..."></div>
+      <div id="fiado-erro" class="erro-inline oculto"></div>
+      <button id="btn-confirmar-fiado" class="btn-primario btn-bloco">Confirmar recebimento</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Importar Catálogo CSV -->
+<div id="modal-importar-csv" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>📂 Importar Catálogo CSV</h3>
+      <button class="btn-fechar-modal" data-modal="modal-importar-csv">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <p style="font-size:0.85rem;color:var(--texto2);margin-bottom:12px">
+        O CSV deve ter as colunas: <strong>nome</strong>, <strong>precoVenda</strong> e, opcionalmente:
+        codigoBarras, precoCusto, estoque, estoqueMinimo, categoria, unidade.<br>
+        A primeira linha deve ser o cabeçalho.
+      </p>
+      <div class="campo"><label>Arquivo CSV</label><input type="file" id="csv-arquivo" accept=".csv,text/csv"></div>
+      <div id="csv-preview" style="font-size:0.8rem;color:var(--texto2);margin-top:8px;max-height:120px;overflow-y:auto"></div>
+      <div id="csv-erro" class="erro-inline oculto"></div>
+      <button id="btn-confirmar-importar" class="btn-primario btn-bloco" disabled>Importar produtos</button>
     </div>
   </div>
 </div>

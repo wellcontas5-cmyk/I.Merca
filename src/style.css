@@ -785,3 +785,17 @@ body.perfil-gerente .dash-kpis-row { display: flex; }
 /* ───────── BOTÃO PERDA POR LOTE (Rodízio) ───────── */
 .btn-perda-lote { margin-left: auto; font-size: 11px; padding: 3px 8px;
   white-space: nowrap; flex-shrink: 0; }
+
+/* ───────── CLIENTES / FIADO ───────── */
+.fiado-sugestoes { position: absolute; z-index: 300; background: var(--fundo);
+  border: 1px solid var(--borda); border-radius: var(--raio); max-height: 160px;
+  overflow-y: auto; width: 100%; box-shadow: 0 4px 12px rgba(0,0,0,.14); margin-top: 2px; }
+.fiado-sug-item { padding: 8px 12px; cursor: pointer; font-size: 13px; }
+.fiado-sug-item:hover { background: var(--fundo2); }
+#pag-fiado-area { margin-top: 10px; position: relative; }
+#pag-fiado-area label { display: block; font-size: 12px; color: var(--texto2); margin-bottom: 4px; }
+
+/* ───────── INVENTÁRIO ───────── */
+.inv-contagem { border: 1px solid var(--borda); border-radius: 6px; padding: 4px 6px;
+  font-size: 13px; background: var(--fundo); color: var(--texto); text-align: right; }
+#btn-salvar-inventario { margin-top: 12px; }
