@@ -1556,7 +1556,7 @@
     try {
       var r = await chamarGas({ acao: 'getEstoque', perfil: estado.usuario.perfil });
       if (!r.ok) { el.innerHTML = ''; return; }
-      var prods = r.produtos
+      var prods = (r.produtos || [])
         .filter(function (p) { return p.precoCusto > 0 && p.estoque > 0; })
         .map(function (p) { return { nome: p.nome, estoque: p.estoque, custo: p.precoCusto, total: p.precoCusto * p.estoque }; })
         .sort(function (a, b) { return b.total - a.total; });

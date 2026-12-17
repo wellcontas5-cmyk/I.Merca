@@ -785,4 +785,3 @@ body.perfil-gerente .dash-kpis-row { display: flex; }
 /* ───────── BOTÃO PERDA POR LOTE (Rodízio) ───────── */
 .btn-perda-lote { margin-left: auto; font-size: 11px; padding: 3px 8px;
   white-space: nowrap; flex-shrink: 0; }
-.rodizio-lote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
