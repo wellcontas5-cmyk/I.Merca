@@ -159,6 +159,25 @@ PENDENTE — antes de ir ao ar com clientes reais
 [ ] Importar catálogo do Palas para a planilha do piloto (mercadinho da irmã)
 [ ] Criar usuário admin no piloto (email + PIN)
 
+FUNCIONALIDADES FUTURAS (pós-piloto)
+-------------------------------------
+[ ] Perfil personalizável por usuário — sincronizado pelo servidor:
+      - Cor de destaque / tema da interface (fundo, botões, cards)
+      - Avatar ou foto de perfil
+      - Preferências de layout (densidade, tamanho de fonte)
+      - Ao abrir o app em qualquer dispositivo (celular, caixa, outro setor),
+        o perfil carrega automaticamente do servidor — cada usuário tem suas configs
+
+[ ] Favoritos — produtos marcados por operador:
+      - Marcar produto como favorito no PDV
+      - Aba ou filtro rápido "Meus favoritos" para achar os mais usados
+      - Favoritos salvos no servidor (seguem o usuário em qualquer dispositivo)
+
+[ ] Histórico por usuário:
+      - Últimas vendas do operador logado
+      - Produtos mais vendidos por ele
+      - Histórico de buscas no PDV para agilizar recompra frequente
+
 IMPLANTAÇÕES ATIVAS
 -------------------
 [ ] Piloto: mercadinho da irmã de Wellington
