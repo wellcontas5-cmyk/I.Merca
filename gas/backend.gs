@@ -72,8 +72,13 @@ function _rotear(p) {
 
     // ── Rotas de cliente (precisam de token) ──
     if (!p.token) return { ok: false, erro: 'Token não informado.' };
+    _verificarRateLimit(p.token);   // lança exceção se bloqueado
     var cliente = _resolverCliente(p.token);
-    if (!cliente) return { ok: false, erro: 'Token inválido.' };
+    if (!cliente) {
+      _registrarFalhaToken(p.token);
+      return { ok: false, erro: 'Token inválido.' };
+    }
+    _limparFalhasToken(p.token);    // token válido — zera contagem
     if (cliente.status === 'bloqueado') return { ok: false, bloqueado: true, erro: 'Acesso suspenso. Entre em contato com o suporte.' };
     if (cliente.status === 'inativo')   return { ok: false, erro: 'Conta inativa.' };
 
@@ -138,6 +143,40 @@ function _responder(resultado) {
   return ContentService
     .createTextOutput(JSON.stringify(resultado))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ─────────────────────────────────────────
+// RATE LIMITING — anti força-bruta de token
+// 5 falhas em 10 min → bloqueia por 10 min
+// ─────────────────────────────────────────
+var _RL_MAX_FALHAS  = 5;
+var _RL_JANELA_S    = 600;  // 10 minutos em segundos
+
+function _chaveRL(token) {
+  return 'rl_' + token.replace(/[^a-zA-Z0-9]/g, '').slice(0, 50);
+}
+
+function _verificarRateLimit(token) {
+  var cache = CacheService.getScriptCache();
+  var dados = cache.get(_chaveRL(token));
+  if (!dados) return;
+  var obj = JSON.parse(dados);
+  if (obj.falhas >= _RL_MAX_FALHAS) {
+    throw new Error('Muitas tentativas com este token. Tente novamente em 10 minutos.');
+  }
+}
+
+function _registrarFalhaToken(token) {
+  var cache = CacheService.getScriptCache();
+  var chave = _chaveRL(token);
+  var dados = cache.get(chave);
+  var obj = dados ? JSON.parse(dados) : { falhas: 0 };
+  obj.falhas += 1;
+  cache.put(chave, JSON.stringify(obj), _RL_JANELA_S);
+}
+
+function _limparFalhasToken(token) {
+  CacheService.getScriptCache().remove(_chaveRL(token));
 }
 
 // ─────────────────────────────────────────
