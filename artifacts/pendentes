@@ -1,5 +1,5 @@
 I.Merca — Plano de trabalho
-Atualizado: 2026-12-17 (Fase 1.5 implementada)
+Atualizado: 2026-12-17
 ===============================
 
 FEITO
@@ -106,6 +106,8 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
       Indicador visual de sync no header: "● N pendentes" / "✓ sincronizado"
       Config (urlGas, token) persiste no IDB para o SW usar em background
       Migração automática da fila antiga do localStorage no primeiro acesso
+      Fix revisor: token injetado nos params antes de gravar na fila do IDB
+      Fix revisor: restaurarBackup no router do GAS recebia cliente como 3º argumento
 
 [ ] Fase 2 — Validade FIFO + Recebimento
       Lotes com data de validade (FIFO completo — hoje só alerta, não controla lotes)
@@ -145,6 +147,13 @@ ARQUIVOS DO PROJETO
 [x] src/app.js                                           SPA + token injetado automático
 [x] gas/backend.gs                                       GAS SaaS multi-tenant v2.2 + billing
 [x] admin/index.html                                     painel Wellington — clientes, pagamentos, dashboard MRR
+
+PENDENTE — pós Fase 1.5
+-----------------------
+[ ] Publicar GAS v2.3: copiar gas/backend.gs → colar no editor GAS → salvar →
+    Implantar > Gerenciar implantações > editar > Nova versão > Implantar
+    (NÃO criar novo deployment — a URL não muda, as credenciais ficam intactas)
+    Sem isso, exportarBackup e restaurarBackup não existem em produção.
 
 PENDENTE — antes de ir ao ar com clientes reais
 ------------------------------------------------
