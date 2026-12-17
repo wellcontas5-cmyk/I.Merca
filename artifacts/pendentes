@@ -1,5 +1,5 @@
 I.Merca — Plano de trabalho
-Atualizado: 2026-12-16
+Atualizado: 2026-12-17
 ===============================
 
 FEITO
@@ -163,7 +163,7 @@ IMPLANTAÇÕES ATIVAS
 -------------------
 [ ] Piloto: mercadinho da irmã de Wellington
       Status: pendente — sistema pronto, falta configurar na loja
-      GAS URL: https://script.google.com/macros/s/AKfycbx0s.../exec
+      GAS URL: ver acessos_testes (v2.2 ✅ pingado em 2026-12-17)
       Concorrente atual: Palas (sistema local, sem controle de validade automático)
       Diferencial: validade com alertas automáticos, fechamento offline, acesso por celular
 
