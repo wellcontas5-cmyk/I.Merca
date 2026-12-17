@@ -708,9 +708,12 @@ table .lote-proximo td { font-weight: 600; }
 .aviso-caixa-acoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
 .dash-kpis-row { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 16px; background: var(--fundo2);
   border-top: 1px solid var(--borda); }
+/* display:initial seria inline para div — override explícito para restaurar flex */
+body.perfil-admin .dash-kpis-row,
+body.perfil-gerente .dash-kpis-row { display: flex; }
 .kpi-item { display: flex; flex-direction: column; gap: 2px; min-width: 90px; }
 .kpi-label { font-size: 11px; color: var(--texto2); }
-.kpi-val { font-size: 15px; font-weight: 700; color: var(--texto1); }
+.kpi-val { font-size: 15px; font-weight: 700; color: var(--texto); }
 
 /* ───────── MOVIMENTAÇÃO DE CAIXA ───────── */
 .btn-grupo { display: flex; gap: 8px; }

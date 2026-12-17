@@ -1354,7 +1354,7 @@
       if (!r.ok) { listaEl.innerHTML = '<p class="texto-vazio">Erro ao carregar.</p>'; return; }
       var vendas = r.vendas || [];
       if (!vendas.length) { listaEl.innerHTML = '<p class="texto-vazio">Nenhuma venda no período.</p>'; return; }
-      listaEl.innerHTML = '';
+      var html = '';
       vendas.forEach(function (v) {
         var isCancelada = v.status === 'cancelada';
         var cancelada = isCancelada ? ' cancelada' : '';
@@ -1362,13 +1362,14 @@
         var btnCancelar = !isCancelada
           ? '<button class="btn-cancelar-venda" data-id="' + esc(v.id) + '" data-desc="' + esc(moeda(v.total) + ' — ' + hora) + '">Cancelar</button>'
           : '<span style="color:var(--vermelho);font-size:11px">Cancelada</span>';
-        listaEl.innerHTML += '<div class="venda-item' + cancelada + '">'
+        html += '<div class="venda-item' + cancelada + '">'
           + '<span class="venda-hora">' + hora + '</span>'
-          + '<span class="venda-forma">' + (v.formaPagamento || '—') + '</span>'
+          + '<span class="venda-forma">' + esc(v.formaPagamento || '—') + '</span>'
           + '<span class="venda-total">' + moeda(v.total) + '</span>'
           + btnCancelar
           + '</div>';
       });
+      listaEl.innerHTML = html;
       // event delegation para botões de cancelar
       listaEl.querySelectorAll('.btn-cancelar-venda').forEach(function (b) {
         b.addEventListener('click', function () {

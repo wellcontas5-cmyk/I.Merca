@@ -652,6 +652,7 @@ function registrarMovCaixa(p, ss) {
 }
 
 function getMovCaixa(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa']);
   _exigir(p, ['caixaId']);
   var aba = ss.getSheetByName('MovCaixa');
   if (!aba) return { ok: true, movs: [] };
