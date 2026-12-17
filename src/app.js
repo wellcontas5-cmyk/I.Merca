@@ -1460,7 +1460,7 @@
     if (q.length < 2) { sugsEl.classList.add('oculto'); return; }
     _perdaTimeout = setTimeout(async function () {
       try {
-        var r = await chamarGas({ acao: 'buscarProduto', perfil: estado.usuario.perfil, termo: q });
+        var r = await chamarGas({ acao: 'buscarProduto', perfil: estado.usuario.perfil, q: q });
         if (!r.ok || !r.produtos || !r.produtos.length) { sugsEl.classList.add('oculto'); return; }
         sugsEl.innerHTML = '';
         r.produtos.slice(0, 8).forEach(function (p) {
@@ -1479,6 +1479,12 @@
         sugsEl.classList.remove('oculto');
       } catch (_) { sugsEl.classList.add('oculto'); }
     }, 300);
+  });
+
+  document.getElementById('perda-produto-busca').addEventListener('blur', function () {
+    setTimeout(function () {
+      document.getElementById('perda-produto-sugestoes').classList.add('oculto');
+    }, 200);
   });
 
   document.getElementById('perda-motivo-select').addEventListener('change', function () {

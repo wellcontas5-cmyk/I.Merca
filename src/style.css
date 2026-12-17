@@ -258,7 +258,7 @@ input, select, textarea { font: inherit; color: var(--texto); }
 .btn-link { background: none; color: inherit; text-decoration: underline; font-size: 14px; white-space: nowrap; }
 
 /* ───────── FORMULÁRIOS ───────── */
-.campo { margin-bottom: 14px; }
+.campo { margin-bottom: 14px; position: relative; }
 .campo label { display: block; font-size: 13px; font-weight: 600; color: var(--texto2); margin-bottom: 5px; }
 .campo input, .campo select, .campo textarea {
   width: 100%;
@@ -771,4 +771,3 @@ body.perfil-gerente .dash-kpis-row { display: flex; }
   overflow-y: auto; width: 100%; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
 .autocomplete-item { padding: 8px 12px; cursor: pointer; font-size: 13px; }
 .autocomplete-item:hover { background: var(--fundo2); }
-.campo { position: relative; }
