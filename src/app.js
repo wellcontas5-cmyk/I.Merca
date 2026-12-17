@@ -1336,9 +1336,11 @@
           topEl.innerHTML += '<div class="rel-top-item"><span class="rel-top-pos">' + (i+1) + '</span><span class="rel-top-nome">' + esc(p.nome) + '</span><span class="rel-top-qtd">' + p.qtd + 'x</span><strong class="rel-top-total">' + moeda(p.total) + '</strong></div>';
         });
         document.getElementById('relatorio-resultado').classList.remove('oculto');
-        // carregar lista de vendas e curva ABC em paralelo
+        // carregar seções complementares em paralelo
         carregarVendasLista(di, df);
         carregarCurvaABC(di, df);
+        carregarEstoqueValorizado();
+        carregarComparativoSemanal(di, df);
       } else { mostrarToast('❌ ' + r.erro); }
     } catch (ex) { mostrarToast('❌ ' + ex.message); }
     btn.disabled = false; btn.textContent = 'Gerar';
@@ -1421,7 +1423,7 @@
   // ─────────────────────────────
   // REGISTRAR PERDA
   // ─────────────────────────────
-  function abrirModalPerda(produtoId, produtoNome) {
+  function abrirModalPerda(produtoId, produtoNome, loteId) {
     document.getElementById('perda-produto-id').value = produtoId || '';
     document.getElementById('perda-produto-busca').value = produtoNome || '';
     document.getElementById('perda-lote-id').innerHTML = '<option value="">Sem lote específico</option>';
@@ -1431,12 +1433,11 @@
     document.getElementById('perda-motivo-outro').value = '';
     document.getElementById('perda-erro').classList.add('oculto');
     document.getElementById('perda-produto-sugestoes').classList.add('oculto');
-    // se produto já escolhido, carregar lotes
-    if (produtoId) _carregarLotesParaPerda(produtoId);
+    if (produtoId) _carregarLotesParaPerda(produtoId, loteId || '');
     abrirModal('modal-perda');
   }
 
-  async function _carregarLotesParaPerda(produtoId) {
+  async function _carregarLotesParaPerda(produtoId, preselLoteId) {
     try {
       var r = await chamarGas({ acao: 'getLotes', perfil: estado.usuario.perfil, produtoId: produtoId });
       if (!r.ok || !r.lotes || !r.lotes.length) return;
@@ -1448,6 +1449,7 @@
         opt.textContent = 'Lote ' + (l.numero || l.id.slice(0,6)) + ' · ' + l.quantidade + ' un · val. ' + dv;
         sel.appendChild(opt);
       });
+      if (preselLoteId) sel.value = preselLoteId;
     } catch (_) {}
   }
 
@@ -1498,6 +1500,13 @@
     if (el) el.addEventListener('click', function () { abrirModalPerda('', ''); });
   });
 
+  // botão "📉 Registrar perda" por lote dentro dos cards de Rodízio (delegado)
+  document.getElementById('rodizio-lista').addEventListener('click', function (e) {
+    var btn = e.target.closest('.btn-perda-lote');
+    if (!btn) return;
+    abrirModalPerda(btn.dataset.prodId, btn.dataset.prodNome, btn.dataset.loteId);
+  });
+
   document.getElementById('btn-confirmar-perda').addEventListener('click', async function () {
     var produtoId = document.getElementById('perda-produto-id').value.trim();
     var loteId = document.getElementById('perda-lote-id').value;
@@ -1540,6 +1549,67 @@
   // ─────────────────────────────
   // CURVA ABC
   // ─────────────────────────────
+  async function carregarEstoqueValorizado() {
+    var el = document.getElementById('rel-estoque-valor');
+    if (!el) return;
+    el.innerHTML = '<div class="carregando">Carregando estoque...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getEstoque', perfil: estado.usuario.perfil });
+      if (!r.ok) { el.innerHTML = ''; return; }
+      var prods = r.produtos
+        .filter(function (p) { return p.precoCusto > 0 && p.estoque > 0; })
+        .map(function (p) { return { nome: p.nome, estoque: p.estoque, custo: p.precoCusto, total: p.precoCusto * p.estoque }; })
+        .sort(function (a, b) { return b.total - a.total; });
+      if (!prods.length) {
+        el.innerHTML = '<p style="color:#888;font-size:0.9rem;margin-top:8px">Nenhum produto com custo cadastrado.</p>';
+        return;
+      }
+      var totalGeral = prods.reduce(function (s, p) { return s + p.total; }, 0);
+      var html = '<table class="abc-tabela"><thead><tr><th>Produto</th><th>Estoque</th><th>Custo un.</th><th>Valor total</th></tr></thead><tbody>';
+      prods.forEach(function (p) {
+        html += '<tr><td>' + esc(p.nome) + '</td><td>' + p.estoque + '</td><td>' + moeda(p.custo) + '</td><td>' + moeda(p.total) + '</td></tr>';
+      });
+      html += '</tbody><tfoot><tr><td colspan="3"><strong>Total em estoque</strong></td><td><strong>' + moeda(totalGeral) + '</strong></td></tr></tfoot></table>';
+      el.innerHTML = html;
+    } catch (_) { el.innerHTML = '<p style="color:#888;font-size:0.9rem">Erro ao carregar estoque.</p>'; }
+  }
+
+  async function carregarComparativoSemanal(di, df) {
+    var el = document.getElementById('rel-comparativo');
+    if (!el) return;
+    el.innerHTML = '<div class="carregando">Calculando comparativo...</div>';
+    try {
+      // calcula período anterior com mesma duração
+      var dIni = new Date(di + 'T00:00:00'), dFim = new Date(df + 'T23:59:59');
+      var durMs = dFim - dIni;
+      var dAntFim = new Date(dIni.getTime() - 1);
+      var dAntIni = new Date(dAntFim.getTime() - durMs);
+      var fmt2 = function (d) { return d.toISOString().split('T')[0]; };
+      var [rAtual, rAnt] = await Promise.all([
+        chamarGas({ acao: 'getRelatorio', perfil: estado.usuario.perfil, dataInicio: di + 'T00:00:00', dataFim: df + 'T23:59:59' }),
+        chamarGas({ acao: 'getRelatorio', perfil: estado.usuario.perfil, dataInicio: fmt2(dAntIni) + 'T00:00:00', dataFim: fmt2(dAntFim) + 'T23:59:59' })
+      ]);
+      if (!rAtual.ok || !rAnt.ok) { el.innerHTML = ''; return; }
+      var diff = function (a, b) {
+        if (b === 0) return a > 0 ? '+100%' : '—';
+        var pct = ((a - b) / b * 100).toFixed(0);
+        return (pct > 0 ? '+' : '') + pct + '%';
+      };
+      var corDiff = function (a, b) { return a >= b ? 'color:#16a34a' : 'color:#dc2626'; };
+      var linhas = [
+        ['Total vendido', moeda(rAtual.totalVendas), moeda(rAnt.totalVendas), diff(rAtual.totalVendas, rAnt.totalVendas), corDiff(rAtual.totalVendas, rAnt.totalVendas)],
+        ['Nº de vendas', rAtual.numVendas, rAnt.numVendas, diff(rAtual.numVendas, rAnt.numVendas), corDiff(rAtual.numVendas, rAnt.numVendas)],
+        ['Ticket médio', moeda(rAtual.ticketMedio), moeda(rAnt.ticketMedio), diff(rAtual.ticketMedio, rAnt.ticketMedio), corDiff(rAtual.ticketMedio, rAnt.ticketMedio)]
+      ];
+      var html = '<table class="abc-tabela"><thead><tr><th></th><th>Período atual</th><th>Período anterior</th><th>Variação</th></tr></thead><tbody>';
+      linhas.forEach(function (l) {
+        html += '<tr><td><strong>' + l[0] + '</strong></td><td>' + l[1] + '</td><td>' + l[2] + '</td><td style="' + l[4] + ';font-weight:600">' + l[3] + '</td></tr>';
+      });
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    } catch (_) { el.innerHTML = '<p style="color:#888;font-size:0.9rem">Erro ao calcular comparativo.</p>'; }
+  }
+
   async function carregarCurvaABC(dataInicio, dataFim) {
     var el = document.getElementById('rel-curva-abc');
     el.innerHTML = '<div class="carregando">Calculando...</div>';
@@ -2190,6 +2260,7 @@
       }
       var urgentes = r.itens.filter(function (it) { return it.urgencia > 0; }).length;
       if (sub) sub.textContent = 'alerta ' + r.diasAlerta + ' dias · ' + r.itens.length + ' produto(s) · ' + urgentes + ' urgente(s)';
+      var podePerda = ['admin','gerente'].indexOf(estado.usuario.perfil) >= 0;
       var html = '';
       r.itens.forEach(function (item) {
         var corHeader = item.temVencido ? 'rodizio-urgente' : (item.temExpiraBreve ? 'rodizio-atencao' : 'rodizio-normal');
@@ -2212,6 +2283,7 @@
             '<span>' + l.quantidade + ' un</span>' +
             (l.numero ? '<span>Lote: ' + esc(l.numero) + '</span>' : '') +
             (l.diasRestantes !== null ? '<span class="lote-dias">' + l.diasRestantes + 'd</span>' : '') +
+            (podePerda && l.id ? '<button class="btn-sm btn-secundario btn-perda-lote" data-prod-id="' + esc(item.id) + '" data-prod-nome="' + esc(item.nome) + '" data-lote-id="' + esc(l.id) + '">📉 Registrar perda</button>' : '') +
           '</div>';
         });
         html += '</div></div>';
