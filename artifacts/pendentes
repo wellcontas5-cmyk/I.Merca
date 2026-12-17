@@ -1,5 +1,5 @@
 I.Merca — Plano de trabalho
-Atualizado: 2026-12-17 (Fase 3 parcial: sangria/suprimento, cancelar venda, KPIs)
+Atualizado: 2026-12-17 (Fase 3: sangria/suprimento, cancelar venda, KPIs, perda, Curva ABC)
 =======================================================
 
 FEITO
@@ -270,14 +270,16 @@ FASES DE DESENVOLVIMENTO
               UI: faixa dash-kpis-row com 4 tiles (ticket médio, dinheiro, cartão, pix) — só admin/gerente, só quando há vendas
 
       Prioridade média:
-        [ ] Relatórios avançados:
-              Curva ABC de produtos (por faturamento — ordenar Sales por produto, calcular %)
+        [x] Curva ABC de produtos por faturamento — 2026-12-17
+              GAS v2.6: getCurvaABC(dataInicio, dataFim) — agrupa SaleItems por produto, calcula % acumulado, classe A/B/C
+              UI: tabela na tela Relatórios gerada junto com o botão "Gerar" (admin/gerente)
+        [x] Baixa por perda: registrar produto vencido/avariado → deduz estoque + lote → gera log — 2026-12-17
+              GAS v2.6: registrarPerda (produtoId, loteId opcional, quantidade, motivo) → deduz Products.estoque + Lotes.quantidade + StockMovements
+              UI: botão "📉 Registrar perda" na tela Estoque e Rodízio; modal com autocomplete de produto + seleção de lote + motivo categorizado
+        [ ] Relatórios avançados (restante):
               Relatório de estoque valorizado (produto × custo × qtd)
-              Relatório de perdas/vencidos (filtro na tela Rodízio + baixa por perda)
               Comparativo dia a dia (semana atual vs semana anterior)
-        [ ] Baixa por perda: registrar produto vencido/avariado → deduz estoque + lote → gera log
-              GAS: rota registrarPerda (produtoId, loteId, quantidade, motivo)
-              UI: botão "Registrar perda" na tela Rodízio e no Estoque
+        [ ] Baixa por perda via Rodízio: botão "Registrar perda" por lote direto do card de rodízio (pré-preenche produto + lote)
 
       Prioridade baixa (Fase 3 ou 4):
         [ ] Ponto de funcionário: entrada/saída/pausa com login

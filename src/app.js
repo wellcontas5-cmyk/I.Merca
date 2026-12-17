@@ -1336,8 +1336,9 @@
           topEl.innerHTML += '<div class="rel-top-item"><span class="rel-top-pos">' + (i+1) + '</span><span class="rel-top-nome">' + esc(p.nome) + '</span><span class="rel-top-qtd">' + p.qtd + 'x</span><strong class="rel-top-total">' + moeda(p.total) + '</strong></div>';
         });
         document.getElementById('relatorio-resultado').classList.remove('oculto');
-        // carregar lista de vendas
+        // carregar lista de vendas e curva ABC em paralelo
         carregarVendasLista(di, df);
+        carregarCurvaABC(di, df);
       } else { mostrarToast('❌ ' + r.erro); }
     } catch (ex) { mostrarToast('❌ ' + ex.message); }
     btn.disabled = false; btn.textContent = 'Gerar';
@@ -1416,6 +1417,147 @@
     }
     btn.disabled = false; btn.textContent = 'Cancelar venda';
   });
+
+  // ─────────────────────────────
+  // REGISTRAR PERDA
+  // ─────────────────────────────
+  function abrirModalPerda(produtoId, produtoNome) {
+    document.getElementById('perda-produto-id').value = produtoId || '';
+    document.getElementById('perda-produto-busca').value = produtoNome || '';
+    document.getElementById('perda-lote-id').innerHTML = '<option value="">Sem lote específico</option>';
+    document.getElementById('perda-quantidade').value = '';
+    document.getElementById('perda-motivo-select').value = '';
+    document.getElementById('perda-motivo-outro').classList.add('oculto');
+    document.getElementById('perda-motivo-outro').value = '';
+    document.getElementById('perda-erro').classList.add('oculto');
+    document.getElementById('perda-produto-sugestoes').classList.add('oculto');
+    // se produto já escolhido, carregar lotes
+    if (produtoId) _carregarLotesParaPerda(produtoId);
+    abrirModal('modal-perda');
+  }
+
+  async function _carregarLotesParaPerda(produtoId) {
+    try {
+      var r = await chamarGas({ acao: 'getLotes', perfil: estado.usuario.perfil, produtoId: produtoId });
+      if (!r.ok || !r.lotes || !r.lotes.length) return;
+      var sel = document.getElementById('perda-lote-id');
+      r.lotes.forEach(function (l) {
+        var opt = document.createElement('option');
+        opt.value = l.id;
+        var dv = l.dataValidade ? l.dataValidade.split('-').reverse().join('/') : '—';
+        opt.textContent = 'Lote ' + (l.numero || l.id.slice(0,6)) + ' · ' + l.quantidade + ' un · val. ' + dv;
+        sel.appendChild(opt);
+      });
+    } catch (_) {}
+  }
+
+  // autocomplete de produto no modal de perda
+  var _perdaTimeout = null;
+  document.getElementById('perda-produto-busca').addEventListener('input', function () {
+    var q = this.value.trim();
+    clearTimeout(_perdaTimeout);
+    var sugsEl = document.getElementById('perda-produto-sugestoes');
+    if (q.length < 2) { sugsEl.classList.add('oculto'); return; }
+    _perdaTimeout = setTimeout(async function () {
+      try {
+        var r = await chamarGas({ acao: 'buscarProduto', perfil: estado.usuario.perfil, termo: q });
+        if (!r.ok || !r.produtos || !r.produtos.length) { sugsEl.classList.add('oculto'); return; }
+        sugsEl.innerHTML = '';
+        r.produtos.slice(0, 8).forEach(function (p) {
+          var item = document.createElement('div');
+          item.className = 'autocomplete-item';
+          item.textContent = p.nome + (p.codigoBarras ? ' — ' + p.codigoBarras : '');
+          item.addEventListener('click', function () {
+            document.getElementById('perda-produto-id').value = p.id;
+            document.getElementById('perda-produto-busca').value = p.nome;
+            sugsEl.classList.add('oculto');
+            document.getElementById('perda-lote-id').innerHTML = '<option value="">Sem lote específico</option>';
+            _carregarLotesParaPerda(p.id);
+          });
+          sugsEl.appendChild(item);
+        });
+        sugsEl.classList.remove('oculto');
+      } catch (_) { sugsEl.classList.add('oculto'); }
+    }, 300);
+  });
+
+  document.getElementById('perda-motivo-select').addEventListener('change', function () {
+    var outroEl = document.getElementById('perda-motivo-outro');
+    if (this.value === 'Outro') outroEl.classList.remove('oculto');
+    else { outroEl.classList.add('oculto'); outroEl.value = ''; }
+  });
+
+  ['btn-perda-estoque', 'btn-perda-rodizio'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('click', function () { abrirModalPerda('', ''); });
+  });
+
+  document.getElementById('btn-confirmar-perda').addEventListener('click', async function () {
+    var produtoId = document.getElementById('perda-produto-id').value.trim();
+    var loteId = document.getElementById('perda-lote-id').value;
+    var qtd = parseFloat(document.getElementById('perda-quantidade').value) || 0;
+    var motivoSel = document.getElementById('perda-motivo-select').value;
+    var motivo = motivoSel === 'Outro' ? document.getElementById('perda-motivo-outro').value.trim() : motivoSel;
+    var erroEl = document.getElementById('perda-erro');
+    if (!produtoId) { erroEl.textContent = 'Selecione um produto.'; erroEl.classList.remove('oculto'); return; }
+    if (qtd <= 0) { erroEl.textContent = 'Informe a quantidade.'; erroEl.classList.remove('oculto'); return; }
+    if (!motivo) { erroEl.textContent = 'Selecione o motivo.'; erroEl.classList.remove('oculto'); return; }
+    erroEl.classList.add('oculto');
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    try {
+      var r = await chamarGas({
+        acao: 'registrarPerda',
+        perfil: estado.usuario.perfil,
+        produtoId: produtoId,
+        loteId: loteId || undefined,
+        quantidade: qtd,
+        motivo: motivo,
+        operadorId: estado.usuario.id
+      });
+      if (r.ok) {
+        fecharModal('modal-perda');
+        mostrarToast('📉 Perda registrada');
+        if (estado.telaAtual === 'estoque') carregarEstoque();
+        if (estado.telaAtual === 'rodizio') carregarRodizio();
+      } else {
+        erroEl.textContent = r.erro || 'Erro ao registrar.';
+        erroEl.classList.remove('oculto');
+      }
+    } catch (ex) {
+      erroEl.textContent = ex.message;
+      erroEl.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Registrar perda';
+  });
+
+  // ─────────────────────────────
+  // CURVA ABC
+  // ─────────────────────────────
+  async function carregarCurvaABC(dataInicio, dataFim) {
+    var el = document.getElementById('rel-curva-abc');
+    el.innerHTML = '<div class="carregando">Calculando...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getCurvaABC', perfil: estado.usuario.perfil, dataInicio: dataInicio + 'T00:00:00', dataFim: dataFim + 'T23:59:59' });
+      if (!r.ok) { el.innerHTML = '<p class="texto-vazio">Erro ao carregar.</p>'; return; }
+      if (!r.itens || !r.itens.length) { el.innerHTML = '<p class="texto-vazio">Sem vendas no período.</p>'; return; }
+      var html = '<table class="abc-tabela"><thead><tr>'
+        + '<th>#</th><th>Produto</th><th>Qtd vendida</th><th>Faturamento</th><th>% acum.</th><th>Classe</th>'
+        + '</tr></thead><tbody>';
+      r.itens.forEach(function (item, i) {
+        html += '<tr>'
+          + '<td>' + (i + 1) + '</td>'
+          + '<td>' + esc(item.nome) + '</td>'
+          + '<td>' + item.qtd + '</td>'
+          + '<td>' + moeda(item.total) + '</td>'
+          + '<td>' + item.pctAcum + '%</td>'
+          + '<td><span class="abc-badge ' + esc(item.classe) + '">' + esc(item.classe) + '</span></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    } catch (ex) { el.innerHTML = '<p class="texto-vazio">' + esc(ex.message) + '</p>'; }
+  }
 
   // ─────────────────────────────
   // USUÁRIOS

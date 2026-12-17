@@ -218,7 +218,10 @@
     <div id="tela-estoque" class="tela-conteudo oculta">
       <div class="page-header">
         <h2>📦 Estoque</h2>
-        <button id="btn-novo-produto" class="btn-primario btn-sm apenas-admin-gerente">+ Novo produto</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="btn-novo-produto" class="btn-primario btn-sm apenas-admin-gerente">+ Novo produto</button>
+          <button id="btn-perda-estoque" class="btn-secundario btn-sm apenas-admin-gerente">📉 Registrar perda</button>
+        </div>
       </div>
       <div class="filtro-row">
         <input type="text" id="estoque-filtro" placeholder="Buscar produto..." class="input-busca">
@@ -282,6 +285,10 @@
           <div id="rel-vendas-lista" class="vendas-lista">
             <div class="carregando">Carregando vendas...</div>
           </div>
+        </div>
+        <div class="rel-curva-abc apenas-admin-gerente">
+          <h3>Curva ABC — produtos por faturamento</h3>
+          <div id="rel-curva-abc"></div>
         </div>
       </div>
     </div>
@@ -351,7 +358,10 @@
     <div id="tela-rodizio" class="tela-conteudo oculta">
       <div class="page-header">
         <h2>🔄 Rodízio de Estoque</h2>
-        <small class="subtitulo" id="rodizio-subtitulo"></small>
+        <div style="display:flex;gap:8px;align-items:center">
+          <small class="subtitulo" id="rodizio-subtitulo"></small>
+          <button id="btn-perda-rodizio" class="btn-secundario btn-sm apenas-admin-gerente">📉 Registrar perda</button>
+        </div>
       </div>
       <div id="rodizio-lista" class="tabela-container">
         <div class="carregando">Carregando...</div>
@@ -643,6 +653,49 @@
     <div class="modal-footer" style="display:flex;gap:8px" id="fech-footer">
       <button class="btn-secundario" id="btn-fech-adiar" style="flex:1">Adiar</button>
       <button class="btn-primario" id="btn-fech-gerar" style="flex:2">📋 Gerar e salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Registrar Perda -->
+<div id="modal-perda" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>📉 Registrar Perda</h3>
+      <button class="btn-fechar-modal" data-modal="modal-perda">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campo">
+        <label>Produto *</label>
+        <input type="text" id="perda-produto-busca" placeholder="Digite o nome ou código..." autocomplete="off">
+        <input type="hidden" id="perda-produto-id">
+        <div id="perda-produto-sugestoes" class="autocomplete-lista oculto"></div>
+      </div>
+      <div class="campo">
+        <label>Lote (opcional)</label>
+        <select id="perda-lote-id">
+          <option value="">Sem lote específico</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label>Quantidade *</label>
+        <input type="number" id="perda-quantidade" inputmode="decimal" step="0.01" min="0.01" placeholder="0">
+      </div>
+      <div class="campo">
+        <label>Motivo *</label>
+        <select id="perda-motivo-select">
+          <option value="">Selecionar...</option>
+          <option value="Produto vencido">Produto vencido</option>
+          <option value="Produto avariado">Produto avariado (queda, quebra)</option>
+          <option value="Furto interno">Furto interno</option>
+          <option value="Furto externo">Furto externo</option>
+          <option value="Erro de recebimento">Erro de recebimento</option>
+          <option value="Outro">Outro</option>
+        </select>
+        <input type="text" id="perda-motivo-outro" placeholder="Descreva o motivo..." class="oculto" style="margin-top:6px">
+      </div>
+      <div id="perda-erro" class="erro-inline oculto"></div>
+      <button id="btn-confirmar-perda" class="btn-critico btn-bloco">Registrar perda</button>
     </div>
   </div>
 </div>

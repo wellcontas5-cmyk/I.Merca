@@ -85,7 +85,7 @@ function _rotear(p) {
       if (hoje > venc) diasAtraso = Math.floor((hoje - venc) / 86400000);
     }
     if (diasAtraso > 30) return { ok: false, bloqueado: true, diasAtraso: diasAtraso, erro: 'Conta suspensa por inadimplência ('+diasAtraso+'d). Regularize pelo suporte I.Merca.' };
-    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda'];
+    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda','registrarPerda'];
     if (diasAtraso >= 16 && acoesEscrita.indexOf(acao) >= 0) {
       return { ok: false, somenteLeituira: true, diasAtraso: diasAtraso, erro: 'Conta em modo leitura por atraso. Regularize para continuar registrando.' };
     }
@@ -125,6 +125,8 @@ function _rotear(p) {
       case 'registrarMovCaixa':    return registrarMovCaixa(p, ss);
       case 'getMovCaixa':          return getMovCaixa(p, ss);
       case 'getVendasLista':       return getVendasLista(p, ss);
+      case 'registrarPerda':       return registrarPerda(p, ss);
+      case 'getCurvaABC':          return getCurvaABC(p, ss);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
@@ -683,6 +685,86 @@ function getVendasLista(p, ss) {
   }
   vendas.sort(function(a,b){ return new Date(b.dataHora) - new Date(a.dataHora); });
   return { ok: true, vendas: vendas };
+}
+
+// ─────────────────────────────────────────
+// PERDAS E CURVA ABC (Fase 3)
+// ─────────────────────────────────────────
+
+function registrarPerda(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','repositor']);
+  _exigir(p, ['produtoId','quantidade','motivo']);
+  var qtd = parseFloat(p.quantidade);
+  if (qtd <= 0) throw new Error('Quantidade deve ser maior que zero.');
+  // deduz do estoque do produto
+  var abaProd = _aba(ss, 'Products');
+  var linhasProd = abaProd.getDataRange().getValues();
+  var encontrado = false;
+  for (var i = 1; i < linhasProd.length; i++) {
+    if (linhasProd[i][0] !== p.produtoId) continue;
+    var novoEstoque = Math.max(0, (parseFloat(linhasProd[i][7]) || 0) - qtd);
+    abaProd.getRange(i + 1, 8).setValue(novoEstoque);
+    encontrado = true;
+    break;
+  }
+  if (!encontrado) return { ok: false, erro: 'Produto não encontrado.' };
+  // deduz do lote específico se informado
+  if (p.loteId) {
+    var abaLotes = _abaOuCriar(ss, 'Lotes', LOTES_COLS);
+    var linhasLotes = abaLotes.getDataRange().getValues();
+    for (var j = 1; j < linhasLotes.length; j++) {
+      if (linhasLotes[j][0] !== p.loteId) continue;
+      var novaQtdLote = Math.max(0, (parseFloat(linhasLotes[j][5]) || 0) - qtd);
+      abaLotes.getRange(j + 1, 6).setValue(novaQtdLote);
+      break;
+    }
+  }
+  // auditoria em StockMovements
+  _aba(ss, 'StockMovements').appendRow([
+    Utilities.getUuid(), p.produtoId, 'perda', -qtd,
+    'Perda registrada. Motivo: ' + p.motivo + (p.loteId ? '. Lote: ' + p.loteId : ''),
+    p.operadorId || '', new Date().toISOString()
+  ]);
+  return { ok: true };
+}
+
+function getCurvaABC(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  var hoje = new Date().toISOString().split('T')[0];
+  var di = new Date((p.dataInicio || hoje + 'T00:00:00'));
+  var df = new Date((p.dataFim    || hoje + 'T23:59:59'));
+  df.setHours(23,59,59);
+  // vendas válidas no período
+  var vendasValidas = {};
+  _aba(ss, 'Sales').getDataRange().getValues().forEach(function(l, i) {
+    if (i === 0 || l[9] !== 'concluida') return;
+    var dt = new Date(l[4]);
+    if (dt >= di && dt <= df) vendasValidas[l[0]] = true;
+  });
+  // agrupar itens por produto
+  var acum = {};
+  _aba(ss, 'SaleItems').getDataRange().getValues().forEach(function(l, i) {
+    if (i === 0 || !vendasValidas[l[0]]) return;
+    var pid = l[1];
+    if (!acum[pid]) acum[pid] = { nome: l[3] || pid, qtd: 0, total: 0 };
+    acum[pid].qtd   += parseFloat(l[4]) || 0;
+    acum[pid].total += parseFloat(l[6]) || 0;  // subtotal do item (preço × qtd)
+  });
+  var lista = [];
+  for (var pid in acum) {
+    var e = acum[pid];
+    lista.push({ produtoId: pid, nome: e.nome, qtd: Math.round(e.qtd * 100) / 100, total: Math.round(e.total * 100) / 100 });
+  }
+  lista.sort(function(a, b) { return b.total - a.total; });
+  var totalGeral = lista.reduce(function(s, x) { return s + x.total; }, 0);
+  var acumulado = 0;
+  lista.forEach(function(item) {
+    acumulado += item.total;
+    var pct = totalGeral > 0 ? (acumulado / totalGeral) * 100 : 0;
+    item.classe = pct <= 70 ? 'A' : (pct <= 90 ? 'B' : 'C');
+    item.pctAcum = Math.round(pct * 10) / 10;
+  });
+  return { ok: true, itens: lista, totalGeral: totalGeral };
 }
 
 // ─────────────────────────────────────────
