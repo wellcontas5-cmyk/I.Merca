@@ -333,13 +333,15 @@ PENDENTE — pós Fase 2
 
 PENDENTE — antes de ir ao ar com clientes reais
 ------------------------------------------------
-[ ] Criar conta Google dedicada ao I.Merca (Wellington vai criar)
-[ ] Criar planilha master no Google Sheets e preencher MASTER_SHEET_ID nas Script Properties
-[ ] Gerar ADMIN_TOKEN e adicionar nas Script Properties
-[ ] Implantar GAS (Implantar > Nova implantação > Web app > Executar como: Eu > Acesso: Qualquer pessoa)
-[ ] Rodar inicializarMaster() no console do GAS
-[ ] Ativar GitHub Pages no repo (Settings > Pages > Branch main > /)
-    URL será: https://wellcontas5-cmyk.github.io/I.Merca/src/
+[x] Criar conta Google dedicada ao I.Merca — 2026-12-17
+[x] Criar planilha master no Google Sheets e preencher MASTER_SHEET_ID nas Script Properties — 2026-12-17
+[x] Gerar ADMIN_TOKEN e adicionar nas Script Properties — 2026-12-17
+[x] Implantar GAS (Web app, executar como: Eu, acesso: Qualquer pessoa) — v2.4 confirmado 2026-12-17
+[x] Rodar inicializarMaster() no console do GAS — 2026-12-17 (confirmado pelo usuário)
+[ ] Ativar GitHub Pages no repo — NÃO ATIVO (API retornou 404 em 2026-12-17)
+      Settings > Pages > Branch main > / → URL: https://wellcontas5-cmyk.github.io/I.Merca/src/
+      Sem isso o app só roda localmente (file://) — clientes não conseguem acessar pela URL pública
+[ ] Publicar GAS v2.6 (backend.gs atual com perda + Curva ABC — ainda não colado)
 [ ] Testar fluxo completo: cadastrar cliente → configurar app → login → PDV → venda → relatório
 [ ] Testar fluxo offline: desligar internet → fazer venda → fechar dia → reconectar → verificar Drive
 [ ] Revisar preços dos planos (R$89/159/249) — ajustar se necessário
