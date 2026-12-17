@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.2 — 2026-12-16
+// Versão 2.3 — 2026-12-17
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.2', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.3', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── Rotas admin (token especial, sem cliente específico) ──
@@ -116,6 +116,8 @@ function _rotear(p) {
       case 'getRelatorioFechamento': return getRelatorioFechamento(p, ss);
       case 'listarFechamentos':    return listarFechamentos(p, ss);
       case 'getProdutosVencendo':  return getProdutosVencendo(p, ss);
+      case 'exportarBackup':       return exportarBackup(p, ss, cliente);
+      case 'restaurarBackup':      return restaurarBackup(p, ss);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
@@ -1214,6 +1216,89 @@ function _salvarRelatorioDrive(nomeLoja, data, html) {
     var arq = it.next(); arq.setContent(html); return arq.getUrl();
   }
   return pastaMes.createFile(blob).getUrl();
+}
+
+// ─────────────────────────────────────────
+// BACKUP E RESTAURAÇÃO (Fase 1.5)
+// ─────────────────────────────────────────
+
+// Exporta todos os produtos e usuários como JSON e salva no Drive do cliente.
+// O app armazena o resultado no IndexedDB para uso offline e resolução de conflitos.
+function exportarBackup(p, ss, cliente) {
+  _verificarPerfil(p, ['admin', 'gerente']);
+  var agora = new Date().toISOString();
+
+  // produtos (todos — incluindo inativos para preservar tombstones)
+  var produtos = [];
+  var prodLinhas = _aba(ss, 'Products').getDataRange().getValues();
+  for (var i = 1; i < prodLinhas.length; i++) {
+    var l = prodLinhas[i];
+    if (!l[0]) continue;
+    produtos.push({
+      id: l[0], codigoBarras: l[1], nome: l[2], categoria: l[3], unidade: l[4],
+      precoCusto: l[5], precoVenda: l[6], estoque: l[7], estoqueMinimo: l[8],
+      ativo: l[9], updatedAt: l[10] || agora,
+      dataValidade: l[11] ? l[11].toString().split('T')[0] : '',
+      deleted: l[9] === false // tombstone: inativo = apagado logicamente
+    });
+  }
+
+  // usuários (sem PIN — só para cache de leitura)
+  var usuarios = [];
+  var userLinhas = _aba(ss, 'Users').getDataRange().getValues();
+  for (var j = 1; j < userLinhas.length; j++) {
+    var ul = userLinhas[j];
+    if (!ul[0]) continue;
+    usuarios.push({ id: ul[0], nome: ul[1], perfil: ul[2], email: ul[3], ativo: ul[5], updatedAt: ul[6] || agora });
+  }
+
+  // salvar JSON no Drive (pasta da loja / backups / backup_YYYY-MM-DD.json)
+  var urlDrive = '';
+  try {
+    var pastaNome = 'I.Merca — ' + cliente.nomeLoja;
+    function acharOuCriarPasta(parent, nome) {
+      var it = parent.getFoldersByName(nome);
+      return it.hasNext() ? it.next() : parent.createFolder(nome);
+    }
+    var pastaRaiz    = acharOuCriarPasta(DriveApp.getRootFolder(), pastaNome);
+    var pastaBackups = acharOuCriarPasta(pastaRaiz, 'backups');
+    var nomeArq      = 'backup_' + agora.split('T')[0] + '.json';
+    var blob         = Utilities.newBlob(JSON.stringify({ versao: 1, ts: agora, produtos: produtos, usuarios: usuarios }), 'application/json', nomeArq);
+    // substituir arquivo do mesmo dia se existir
+    var existe = pastaBackups.getFilesByName(nomeArq);
+    if (existe.hasNext()) { var arq = existe.next(); arq.setContent(blob.getDataAsString()); urlDrive = arq.getUrl(); }
+    else                  { urlDrive = pastaBackups.createFile(blob).getUrl(); }
+  } catch (e) {
+    urlDrive = 'Erro Drive: ' + e.message;
+  }
+
+  return { ok: true, ts: agora, produtos: produtos, usuarios: usuarios, urlDrive: urlDrive };
+}
+
+// Lê o backup mais recente salvo no Drive e retorna para o app popular o IndexedDB.
+function restaurarBackup(p, ss, cliente) {
+  _verificarPerfil(p, ['admin']);
+  try {
+    var pastaNome = 'I.Merca — ' + (cliente ? cliente.nomeLoja : '');
+    var pastaRaiz    = DriveApp.getRootFolder().getFoldersByName(pastaNome);
+    if (!pastaRaiz.hasNext()) return { ok: false, erro: 'Pasta de backup não encontrada no Drive.' };
+    var pastaBackups = pastaRaiz.next().getFoldersByName('backups');
+    if (!pastaBackups.hasNext()) return { ok: false, erro: 'Nenhum backup encontrado.' };
+    var arquivos = pastaBackups.next().getFiles();
+    var ultimo = null, ultimoNome = '';
+    while (arquivos.hasNext()) {
+      var arq = arquivos.next();
+      var nome = arq.getName();
+      if (nome.startsWith('backup_') && nome.endsWith('.json') && nome > ultimoNome) {
+        ultimo = arq; ultimoNome = nome;
+      }
+    }
+    if (!ultimo) return { ok: false, erro: 'Nenhum backup encontrado.' };
+    var dados = JSON.parse(ultimo.getBlob().getDataAsString());
+    return { ok: true, ts: dados.ts, produtos: dados.produtos || [], usuarios: dados.usuarios || [], arquivo: ultimoNome };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  }
 }
 
 // ─────────────────────────────────────────

@@ -1,5 +1,5 @@
 I.Merca — Plano de trabalho
-Atualizado: 2026-12-17
+Atualizado: 2026-12-17 (Fase 1.5 implementada)
 ===============================
 
 FEITO
@@ -96,14 +96,16 @@ FASES DE DESENVOLVIMENTO (ordem sugerida)
         - PIN de configuração — card em Configurações, chama adminSetCfgPin
         - Manutenção: cancelar contas com +67 dias de atraso
 
-[ ] Fase 1.5 — Sync e Backup real (IndexedDB + Drive export)
-      Migrar fila offline de localStorage para IndexedDB
-      Implementar sync completo: upload do diff, download do backup
-      GAS: rota exportarBackup (gera JSON e salva no Drive do cliente)
-      GAS: rota restaurarBackup (lê JSON do Drive e retorna para o app popular IndexedDB)
-      Resolução de conflitos por updatedAt (last-write-wins por campo)
-      Service Worker para background sync automático quando internet volta
-      Tombstone (deleted: true) em vez de DELETE real nas tabelas sincronizáveis
+[x] Fase 1.5 — Sync e Backup real (IndexedDB + Drive export) (2026-12-17)
+      Fila offline migrada de localStorage para IndexedDB (imerca_db)
+      Service Worker (sw.js) com Background Sync API para processar fila quando internet volta
+      GAS v2.3: rota exportarBackup — retorna produtos+usuários com updatedAt e salva JSON no Drive
+      GAS v2.3: rota restaurarBackup — lê último backup do Drive e retorna para o app
+      Tombstone: produtos inativos (ativo=false) exportados com deleted:true para sync correto
+      Backup periódico: 1h após login, resultado salvo no IDB (backup_produtos, backup_usuarios)
+      Indicador visual de sync no header: "● N pendentes" / "✓ sincronizado"
+      Config (urlGas, token) persiste no IDB para o SW usar em background
+      Migração automática da fila antiga do localStorage no primeiro acesso
 
 [ ] Fase 2 — Validade FIFO + Recebimento
       Lotes com data de validade (FIFO completo — hoje só alerta, não controla lotes)

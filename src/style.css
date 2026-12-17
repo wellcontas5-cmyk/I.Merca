@@ -62,6 +62,11 @@ input, select, textarea { font: inherit; color: var(--texto); }
 /* ───────── UTILITÁRIOS ───────── */
 .oculto { display: none !important; }
 .oculta { display: none !important; }
+
+/* ───────── INDICADOR DE SYNC ───────── */
+#sync-status { font-size: 0.7rem; white-space: nowrap; }
+#sync-status.sync-pendente { color: #f59e0b; }
+#sync-status.sync-ok       { color: #22c55e; }
 .tela:not(.ativa) { display: none !important; }
 .text-vermelho { color: var(--vermelho); }
 .text-verde { color: var(--verde); }

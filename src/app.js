@@ -14,7 +14,100 @@
   var OFFLINE_PRODUTOS_KEY = 'imerca_produtos_cache';
   var ULTIMO_FECHAMENTO_KEY = 'imerca_ultimo_fechamento'; // { data: 'YYYY-MM-DD' }
   var VENDAS_CACHE_PREFIX = 'imerca_vendas_';             // + YYYY-MM-DD → array de vendas do dia
-  var SYNC_INTERVALO_MS = 15 * 60 * 1000; // 15 minutos
+  var SYNC_INTERVALO_MS    = 15 * 60 * 1000; // 15 minutos
+  var BACKUP_INTERVALO_MS  = 60 * 60 * 1000; // 1 hora
+  var IDB_NOME             = 'imerca_db';
+  var IDB_VERSAO           = 1;
+
+  // ─────────────────────────────
+  // INDEXEDDB — fila e cache offline
+  // ─────────────────────────────
+  var _idb = null;
+
+  function _abrirIDB() {
+    if (_idb) return Promise.resolve(_idb);
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open(IDB_NOME, IDB_VERSAO);
+      req.onupgradeneeded = function (e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains('queue'))
+          db.createObjectStore('queue', { keyPath: 'id', autoIncrement: true });
+        if (!db.objectStoreNames.contains('config'))
+          db.createObjectStore('config');
+      };
+      req.onsuccess = function (e) { _idb = e.target.result; resolve(_idb); };
+      req.onerror   = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbAdd(store, valor) {
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).add(valor);
+      tx.oncomplete = resolve;
+      tx.onerror    = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbGetAll(store) {
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var req = db.transaction(store, 'readonly').objectStore(store).getAll();
+      req.onsuccess = function (e) { resolve(e.target.result || []); };
+      req.onerror   = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbDelete(store, ids) {
+    if (!ids || !ids.length) return;
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(store, 'readwrite');
+      var s  = tx.objectStore(store);
+      ids.forEach(function (id) { s.delete(id); });
+      tx.oncomplete = resolve;
+      tx.onerror    = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbCount(store) {
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var req = db.transaction(store, 'readonly').objectStore(store).count();
+      req.onsuccess = function (e) { resolve(e.target.result || 0); };
+      req.onerror   = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbSet(chave, valor) {
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('config', 'readwrite');
+      tx.objectStore('config').put(valor, chave);
+      tx.oncomplete = resolve;
+      tx.onerror    = function (e) { reject(e.target.error); };
+    });
+  }
+
+  async function _idbGet(chave) {
+    var db = await _abrirIDB();
+    return new Promise(function (resolve, reject) {
+      var req = db.transaction('config', 'readonly').objectStore('config').get(chave);
+      req.onsuccess = function (e) { resolve(e.target.result); };
+      req.onerror   = function (e) { reject(e.target.error); };
+    });
+  }
+
+  // migrar fila antiga do localStorage → IDB (executado uma vez no init)
+  async function _migrarFilaLocalStorage() {
+    var fila = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+    if (!fila.length) return;
+    for (var i = 0; i < fila.length; i++) {
+      await _idbAdd('queue', { params: fila[i].params, ts: fila[i].ts || Date.now(), retries: 0 });
+    }
+    localStorage.removeItem(OFFLINE_QUEUE_KEY);
+  }
 
   // ─────────────────────────────
   // ESTADO GLOBAL
@@ -61,34 +154,80 @@
     }
   }
 
-  function enfileirarOffline(params) {
-    var fila = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-    fila.push({ params: params, ts: Date.now() });
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(fila));
-    var n = fila.length;
+  async function enfileirarOffline(params) {
+    await _idbAdd('queue', { params: params, ts: Date.now(), retries: 0 });
+    var n = await _idbCount('queue');
+    _atualizarIndicadorSync(n);
     if (n >= 500) mostrarToast('⚠️ ' + n + ' operações pendentes de sincronização.');
+    // solicitar background sync ao Service Worker
+    if ('serviceWorker' in navigator && 'SyncManager' in window) {
+      try {
+        var reg = await navigator.serviceWorker.ready;
+        await reg.sync.register('imerca-sync');
+      } catch (_) {}
+    }
   }
 
   async function sincronizarFila() {
-    var fila = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-    if (!fila.length) return;
-    var restantes = [];
+    var fila = await _idbGetAll('queue');
+    if (!fila.length) { _atualizarIndicadorSync(0); return; }
+    var ids_ok = [];
     for (var i = 0; i < fila.length; i++) {
       try {
         var r = await fetch(estado.urlGas, {
-          method: 'POST',
-          body: JSON.stringify(fila[i].params),
+          method:   'POST',
+          body:     JSON.stringify(fila[i].params),
           redirect: 'follow'
         });
-        if (!r.ok) restantes.push(fila[i]);
-      } catch (_) {
-        restantes.push(fila[i]);
-      }
+        if (r.ok) ids_ok.push(fila[i].id);
+      } catch (_) {}
     }
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(restantes));
-    if (restantes.length < fila.length) {
-      mostrarToast('✅ Sincronização: ' + (fila.length - restantes.length) + ' operações enviadas.');
+    if (ids_ok.length) {
+      await _idbDelete('queue', ids_ok);
+      mostrarToast('✅ Sincronização: ' + ids_ok.length + ' operações enviadas.');
     }
+    _atualizarIndicadorSync(fila.length - ids_ok.length);
+  }
+
+  // ─────────────────────────────
+  // INDICADOR DE SYNC
+  // ─────────────────────────────
+  var _syncIndicadorTimer = null;
+
+  function _atualizarIndicadorSync(pendentes) {
+    var el = document.getElementById('sync-status');
+    if (!el) return;
+    clearTimeout(_syncIndicadorTimer);
+    if (pendentes > 0) {
+      el.textContent = '● ' + pendentes + (pendentes === 1 ? ' pendente' : ' pendentes');
+      el.className = 'sync-pendente';
+    } else {
+      el.textContent = '✓ sincronizado';
+      el.className = 'sync-ok';
+      _syncIndicadorTimer = setTimeout(function () { el.textContent = ''; el.className = ''; }, 3000);
+    }
+  }
+
+  // ─────────────────────────────
+  // BACKUP PERIÓDICO (IndexedDB)
+  // ─────────────────────────────
+  var _backupTimer = null;
+
+  async function _baixarBackup() {
+    if (!estado.urlGas || !estado.token) return;
+    try {
+      var r = await chamarGas({ acao: 'exportarBackup' });
+      if (!r.ok) return;
+      await _idbSet('backup_produtos',  r.produtos  || []);
+      await _idbSet('backup_usuarios',  r.usuarios  || []);
+      await _idbSet('backup_ts',        r.ts        || new Date().toISOString());
+    } catch (_) {}
+  }
+
+  function _iniciarBackupPeriodico() {
+    if (_backupTimer) clearInterval(_backupTimer);
+    _backupTimer = setInterval(_baixarBackup, BACKUP_INTERVALO_MS);
+    setTimeout(_baixarBackup, 8000); // primeiro backup 8s após login
   }
 
   // ─────────────────────────────
@@ -285,6 +424,11 @@
     localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
     estado.urlGas = url;
     estado.token  = token;
+    // persistir no IDB para o Service Worker usar
+    _abrirIDB().then(function () {
+      _idbSet('urlGas', url);
+      _idbSet('token',  token);
+    }).catch(function () {});
     document.getElementById('login-cfg-ok').style.display = 'block';
     // fechar painel após 1.5s para o usuário ver a confirmação e partir pro login
     setTimeout(function () {
@@ -345,6 +489,10 @@
     sincronizarFila().then(function() {
       verificarFechamentoPendente(true);
     });
+    // iniciar backup periódico
+    _iniciarBackupPeriodico();
+    // exibir indicador de sync com pendências atuais
+    _idbCount('queue').then(function (n) { _atualizarIndicadorSync(n); }).catch(function () {});
     // verificar produtos vencendo (async, sem bloquear)
     verificarAlertasValidade();
     // iniciar ciclo de sync periódico
@@ -362,7 +510,8 @@
       chamarGas({ acao: 'registrarLogout', usuarioId: estado.usuario.id,
         usuarioNome: estado.usuario.nome, perfil: estado.usuario.perfil }).catch(function(){});
     }
-    if (_syncTimer) { clearInterval(_syncTimer); _syncTimer = null; }
+    if (_syncTimer)  { clearInterval(_syncTimer);  _syncTimer  = null; }
+    if (_backupTimer){ clearInterval(_backupTimer); _backupTimer = null; }
     estado.usuario = null;
     estado.caixa = null;
     estado.carrinho = [];
@@ -1193,6 +1342,10 @@
     estado.urlGas  = cfg.urlGas;
     estado.token   = cfg.token;
     estado.nomeLoja = cfg.nomeLoja || 'I.Merca';
+    _abrirIDB().then(function () {
+      _idbSet('urlGas', cfg.urlGas);
+      _idbSet('token',  cfg.token);
+    }).catch(function () {});
     document.getElementById('cfg-msg').classList.remove('oculto');
     setTimeout(function () { document.getElementById('cfg-msg').classList.add('oculto'); }, 3000);
     mostrarToast('✅ Configurações salvas!');
@@ -1505,6 +1658,27 @@
     if (sessao && estado.urlGas) {
       estado.usuario = sessao;
       inicializarShell();
+    }
+    // migrar fila do localStorage → IDB (uma vez)
+    _migrarFilaLocalStorage().catch(function () {});
+    // persistir urlGas/token no IDB para o Service Worker usar
+    if (estado.urlGas) {
+      _abrirIDB().then(function () {
+        _idbSet('urlGas', estado.urlGas);
+        if (estado.token) _idbSet('token', estado.token);
+      }).catch(function () {});
+    }
+    // registrar Service Worker (Fase 1.5)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        // escutar mensagens do SW (sync_concluido)
+        navigator.serviceWorker.addEventListener('message', function (e) {
+          if (e.data && e.data.tipo === 'sync_concluido') {
+            mostrarToast('✅ Sincronização em segundo plano: ' + e.data.enviados + ' operações enviadas.');
+            _idbCount('queue').then(function (n) { _atualizarIndicadorSync(n); }).catch(function () {});
+          }
+        });
+      }).catch(function () {});
     }
   }
 
