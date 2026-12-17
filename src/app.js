@@ -1,4 +1,4 @@
-// I.Merca — app.js — Fase 1
+// I.Merca — app.js — Fase 1.5
 // SPA: login, dashboard, PDV, estoque, relatórios, usuários, configurações
 
 (function () {
@@ -147,7 +147,11 @@
     } catch (e) {
       // modo offline — enfileirar se for operação de escrita
       if (['registrarVenda', 'salvarProduto', 'salvarUsuario'].includes(params.acao)) {
-        enfileirarOffline(params);
+        // incluir token no payload antes de salvar — o SW e sincronizarFila enviam
+        // esses params direto via fetch sem passar por chamarGas, que injeta o token
+        var paramsComToken = Object.assign({}, params);
+        if (estado.token && !paramsComToken.token) paramsComToken.token = estado.token;
+        enfileirarOffline(paramsComToken);
         return { ok: true, offline: true };
       }
       throw e;

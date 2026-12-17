@@ -117,7 +117,7 @@ function _rotear(p) {
       case 'listarFechamentos':    return listarFechamentos(p, ss);
       case 'getProdutosVencendo':  return getProdutosVencendo(p, ss);
       case 'exportarBackup':       return exportarBackup(p, ss, cliente);
-      case 'restaurarBackup':      return restaurarBackup(p, ss);
+      case 'restaurarBackup':      return restaurarBackup(p, ss, cliente);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
