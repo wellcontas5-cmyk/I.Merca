@@ -1,7 +1,13 @@
-# Arquivos com credenciais ou dados sensíveis — nunca subir ao GitHub (repo público)
+# O que sobe ao GitHub: src/, admin/, gas/, scripts/ — só o código do produto.
+# Tudo abaixo fica local.
+
+# Pastas internas / operacionais
+artifacts/
+drive_upload/
+screenshots_loja/
+
+# Arquivos pessoais de acesso e teste
 acessos_testes
 acessos_testes.*
 *_credenciais*
-*_token*
 *.env
-drive_upload/
