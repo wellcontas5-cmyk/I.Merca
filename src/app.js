@@ -2464,8 +2464,9 @@
       el.innerHTML = html;
       // guardar em _clientes para o delegate de clique funcionar
       lista.forEach(function (c) {
-        if (!_clientes.find(function (x) { return x.id === c.id; })) _clientes.push(c);
-        else Object.assign(_clientes.find(function (x) { return x.id === c.id; }), c);
+        var ex = _clientes.find(function (x) { return x.id === c.id; });
+        if (!ex) _clientes.push(c);
+        else Object.assign(ex, c);
       });
     } catch (err) {
       el.innerHTML = '<p class="texto-vazio">Sem conexão. Tente novamente.</p>';
@@ -2598,7 +2599,7 @@
       var prods = (r.produtos || []).filter(function (p) { return p.ativo !== false; });
       if (!prods.length) { el.innerHTML = '<p class="texto-vazio">Nenhum produto cadastrado.</p>'; return; }
       prods.sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome)); });
-      var html = '<div style="font-size:0.8rem;color:var(--texto2);margin-bottom:8px">Preencha a contagem física e clique em Salvar inventário.</div>'
+      var html = '<div style="font-size:0.8rem;color:var(--texto2);margin-bottom:8px">Preencha a contagem física e clique em "Confirmar ajustes".</div>'
         + '<table><thead><tr><th>Produto</th><th>Sistema</th><th>Contagem</th></tr></thead><tbody>';
       prods.forEach(function (p) {
         html += '<tr>'
@@ -2701,9 +2702,15 @@
   function _parseCsv(texto) {
     var linhas = texto.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     if (linhas.length < 2) throw new Error('CSV vazio ou sem dados.');
-    var cabecalho = linhas[0].split(';').map(function (h) { return h.trim().toLowerCase(); });
+    // detectar separador: tenta ; primeiro, cai em , se não achar coluna nome
+    var sep = ';';
+    var cabecalhoTeste = linhas[0].split(';').map(function (h) { return h.trim().toLowerCase(); });
+    if (cabecalhoTeste.indexOf('nome') === -1 && cabecalhoTeste.indexOf('name') === -1) {
+      sep = ',';
+    }
+    var cabecalho = linhas[0].split(sep).map(function (h) { return h.trim().toLowerCase(); });
     if (cabecalho.indexOf('nome') === -1 && cabecalho.indexOf('name') === -1)
-      throw new Error('Coluna "nome" não encontrada. Verifique o cabeçalho do CSV.');
+      throw new Error('Coluna "nome" não encontrada. Verifique o cabeçalho (separador esperado: ; ou ,).');
     var idx = {
       nome:          cabecalho.indexOf('nome') !== -1 ? cabecalho.indexOf('nome') : cabecalho.indexOf('name'),
       precoVenda:    Math.max(cabecalho.indexOf('precovenda'), cabecalho.indexOf('preco_venda'), cabecalho.indexOf('preco')),
@@ -2715,7 +2722,7 @@
       unidade:       cabecalho.indexOf('unidade'),
     };
     return linhas.slice(1).map(function (l) {
-      var cols = l.split(';');
+      var cols = l.split(sep);
       var obj = { nome: (cols[idx.nome] || '').trim() };
       if (!obj.nome) return null;
       function _n(i) { return i >= 0 ? parseFloat((cols[i] || '').replace(',', '.')) || 0 : 0; }

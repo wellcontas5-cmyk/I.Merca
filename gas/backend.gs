@@ -1313,7 +1313,7 @@ function getDevedores(p, ss) {
     if (parseFloat(linhas[i][6]) > 0) devedores.push(_mapCliente(linhas[i]));
   }
   devedores.sort(function(a,b){ return b.saldo - a.saldo; });
-  return { ok: true, devedores: devedores };
+  return { ok: true, clientes: devedores };
 }
 
 function receberFiado(p, ss) {
@@ -1324,7 +1324,7 @@ function receberFiado(p, ss) {
   _atualizarSaldoCliente(ss, p.clienteId, -valor);
   // registra no StockMovements como crédito de fiado
   _aba(ss,'StockMovements').appendRow([Utilities.getUuid(), p.clienteId, 'recebimento_fiado',
-    valor, p.observacao||'Recebimento de fiado', p.operadorId||'', new Date().toISOString()]);
+    valor, p.obs||p.observacao||'Recebimento de fiado', p.operadorId||'', new Date().toISOString()]);
   return { ok: true };
 }
 
@@ -1376,7 +1376,7 @@ function registrarInventario(p, ss) {
   var ajustados = 0;
   for (var j = 0; j < p.itens.length; j++) {
     var item = p.itens[j];
-    var qtdFisica = parseFloat(item.qtdFisica);
+    var qtdFisica = parseFloat(item.contagem !== undefined ? item.contagem : item.qtdFisica);
     if (isNaN(qtdFisica) || qtdFisica < 0) continue;
     for (var k = 1; k < linhasProd.length; k++) {
       if (linhasProd[k][0] === item.produtoId) {
