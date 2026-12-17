@@ -146,7 +146,7 @@
       return json;
     } catch (e) {
       // modo offline — enfileirar se for operação de escrita
-      if (['registrarVenda', 'salvarProduto', 'salvarUsuario'].includes(params.acao)) {
+      if (['registrarVenda', 'salvarProduto', 'salvarUsuario', 'registrarRecebimento'].includes(params.acao)) {
         // incluir token no payload antes de salvar — o SW e sincronizarFila enviam
         // esses params direto via fetch sem passar por chamarGas, que injeta o token
         var paramsComToken = Object.assign({}, params);
@@ -297,7 +297,8 @@
     // atualizar header
     var titulos = {
       dashboard: 'Dashboard', pdv: 'PDV — Venda', estoque: 'Estoque',
-      relatorios: 'Relatórios', usuarios: 'Usuários', configuracoes: 'Configurações'
+      relatorios: 'Relatórios', usuarios: 'Usuários', configuracoes: 'Configurações',
+      recebimento: 'Recebimento', rodizio: 'Rodízio'
     };
     document.getElementById('header-titulo').textContent = titulos[nomeTela] || nomeTela;
 
@@ -317,6 +318,8 @@
       case 'usuarios':    carregarUsuarios(); break;
       case 'pdv':         inicializarPdv(); break;
       case 'configuracoes': carregarConfiguracoes(); break;
+      case 'recebimento': carregarRecebimento(); break;
+      case 'rodizio':     carregarRodizio(); break;
     }
   }
 
@@ -546,16 +549,102 @@
     // buscar vendas do dia em background
     try {
       var r = await chamarGas({ acao: 'getVendasDia', perfil: u.perfil });
-      if (r.ok) document.getElementById('dash-vendas-hoje').textContent = moeda(r.totalVendas) + ' hoje';
+      if (r.ok) {
+        document.getElementById('dash-vendas-hoje').textContent = moeda(r.totalVendas) + ' hoje';
+        // KPIs (admin/gerente)
+        var kpisEl = document.getElementById('dash-kpis');
+        if (kpisEl && r.numVendas > 0) {
+          var ticket = r.numVendas > 0 ? r.totalVendas / r.numVendas : 0;
+          document.getElementById('dash-ticket-medio').textContent = moeda(ticket);
+          document.getElementById('dash-kpi-dinheiro').textContent = moeda(r.formasPagamento ? r.formasPagamento.dinheiro : 0);
+          document.getElementById('dash-kpi-cartao').textContent = moeda(r.formasPagamento ? r.formasPagamento.cartao : 0);
+          document.getElementById('dash-kpi-pix').textContent = moeda(r.formasPagamento ? r.formasPagamento.pix : 0);
+          kpisEl.classList.remove('oculto');
+        }
+      }
     } catch (_) {}
     try {
       var re = await chamarGas({ acao: 'getEstoque', perfil: u.perfil });
       if (re.ok) document.getElementById('dash-estoque-sub').textContent = re.produtos.length + ' produtos';
     } catch (_) {}
+    // resumo de rodízio no tile (apenas admin/gerente/repositor)
+    var perfilAtual = u.perfil;
+    if (['admin','gerente','repositor'].includes(perfilAtual)) {
+      try {
+        var rr = await chamarGas({ acao: 'getRodizio', perfil: perfilAtual });
+        if (rr.ok) {
+          var urgentes = rr.itens.filter(function(it) { return it.urgencia > 0; }).length;
+          var subRod = document.getElementById('dash-rodizio-sub');
+          if (subRod) subRod.textContent = urgentes > 0 ? urgentes + ' urgente(s)' : rr.itens.length + ' lotes';
+        }
+      } catch (_) {}
+    }
   }
 
   document.getElementById('btn-abrir-caixa').addEventListener('click', function () { abrirModal('modal-abrir-caixa'); });
   document.getElementById('btn-ir-pdv').addEventListener('click', function () { irPara('pdv'); });
+
+  // ─────────────────────────────
+  // SANGRIA / SUPRIMENTO
+  // ─────────────────────────────
+  var _movTipoAtual = 'sangria';
+
+  document.getElementById('btn-abrir-mov-caixa').addEventListener('click', function () {
+    _movTipoAtual = 'sangria';
+    document.getElementById('mov-tipo-sangria').classList.add('ativo');
+    document.getElementById('mov-tipo-suprimento').classList.remove('ativo');
+    document.getElementById('mov-valor').value = '';
+    document.getElementById('mov-motivo').value = '';
+    document.getElementById('mov-erro').classList.add('oculto');
+    abrirModal('modal-mov-caixa');
+  });
+
+  document.getElementById('mov-tipo-sangria').addEventListener('click', function () {
+    _movTipoAtual = 'sangria';
+    this.classList.add('ativo');
+    document.getElementById('mov-tipo-suprimento').classList.remove('ativo');
+  });
+
+  document.getElementById('mov-tipo-suprimento').addEventListener('click', function () {
+    _movTipoAtual = 'suprimento';
+    this.classList.add('ativo');
+    document.getElementById('mov-tipo-sangria').classList.remove('ativo');
+  });
+
+  document.getElementById('btn-confirmar-mov-caixa').addEventListener('click', async function () {
+    var valor = parseFloat(document.getElementById('mov-valor').value) || 0;
+    var motivo = document.getElementById('mov-motivo').value.trim();
+    var erroEl = document.getElementById('mov-erro');
+    if (valor <= 0) { erroEl.textContent = 'Informe um valor maior que zero.'; erroEl.classList.remove('oculto'); return; }
+    if (!motivo) { erroEl.textContent = 'Informe o motivo.'; erroEl.classList.remove('oculto'); return; }
+    erroEl.classList.add('oculto');
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    try {
+      var r = await chamarGas({
+        acao: 'registrarMovCaixa',
+        perfil: estado.usuario.perfil,
+        caixaId: estado.caixa ? estado.caixa.id : '',
+        operadorId: estado.usuario.id,
+        operadorNome: estado.usuario.nome,
+        tipo: _movTipoAtual,
+        valor: valor,
+        motivo: motivo
+      });
+      if (r.ok) {
+        fecharModal('modal-mov-caixa');
+        mostrarToast(_movTipoAtual === 'sangria' ? '↓ Sangria registrada' : '↑ Suprimento registrado');
+        carregarDashboard();
+      } else {
+        erroEl.textContent = r.erro || 'Erro ao registrar.';
+        erroEl.classList.remove('oculto');
+      }
+    } catch (ex) {
+      erroEl.textContent = ex.message;
+      erroEl.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Registrar';
+  });
 
   // expor para onclick inline no banner de validade
   window.irParaEstoque = function () { irPara('estoque'); };
@@ -1087,13 +1176,19 @@
         '<td>' + p.estoque + ' ' + (p.unidade || 'un') + alerta + '</td>' +
         '<td>' + validadeHtml + '</td>' +
         '<td>' + moeda(p.precoVenda) + '</td>' +
-        '<td><button class="btn-secundario btn-sm btn-editar-prod" data-id="' + esc(p.id) + '">Editar</button></td>' +
+        '<td>' +
+          '<button class="btn-secundario btn-sm btn-editar-prod" data-id="' + esc(p.id) + '">Editar</button> ' +
+          '<button class="btn-link btn-sm btn-lotes-prod" data-id="' + esc(p.id) + '" data-nome="' + esc(p.nome) + '" title="Ver lotes FIFO">🗂 Lotes</button>' +
+        '</td>' +
         '</tr>';
     });
     html += '</tbody></table>';
     div.innerHTML = html;
     div.querySelectorAll('.btn-editar-prod').forEach(function (btn) {
       btn.addEventListener('click', function () { abrirModalProduto(btn.dataset.id); });
+    });
+    div.querySelectorAll('.btn-lotes-prod').forEach(function (btn) {
+      btn.addEventListener('click', function () { abrirModalLotes(btn.dataset.id, btn.dataset.nome); });
     });
   }
 
@@ -1241,9 +1336,84 @@
           topEl.innerHTML += '<div class="rel-top-item"><span class="rel-top-pos">' + (i+1) + '</span><span class="rel-top-nome">' + esc(p.nome) + '</span><span class="rel-top-qtd">' + p.qtd + 'x</span><strong class="rel-top-total">' + moeda(p.total) + '</strong></div>';
         });
         document.getElementById('relatorio-resultado').classList.remove('oculto');
+        // carregar lista de vendas
+        carregarVendasLista(di, df);
       } else { mostrarToast('❌ ' + r.erro); }
     } catch (ex) { mostrarToast('❌ ' + ex.message); }
     btn.disabled = false; btn.textContent = 'Gerar';
+  });
+
+  // ─────────────────────────────
+  // LISTA DE VENDAS + CANCELAR
+  // ─────────────────────────────
+  async function carregarVendasLista(dataInicio, dataFim) {
+    var listaEl = document.getElementById('rel-vendas-lista');
+    listaEl.innerHTML = '<div class="carregando">Carregando...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getVendasLista', perfil: estado.usuario.perfil, dataInicio: dataInicio + 'T00:00:00', dataFim: dataFim + 'T23:59:59' });
+      if (!r.ok) { listaEl.innerHTML = '<p class="texto-vazio">Erro ao carregar.</p>'; return; }
+      var vendas = r.vendas || [];
+      if (!vendas.length) { listaEl.innerHTML = '<p class="texto-vazio">Nenhuma venda no período.</p>'; return; }
+      listaEl.innerHTML = '';
+      vendas.forEach(function (v) {
+        var isCancelada = v.status === 'cancelada';
+        var cancelada = isCancelada ? ' cancelada' : '';
+        var hora = v.dataHora ? new Date(v.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+        var btnCancelar = !isCancelada
+          ? '<button class="btn-cancelar-venda" data-id="' + esc(v.id) + '" data-desc="' + esc(moeda(v.total) + ' — ' + hora) + '">Cancelar</button>'
+          : '<span style="color:var(--vermelho);font-size:11px">Cancelada</span>';
+        listaEl.innerHTML += '<div class="venda-item' + cancelada + '">'
+          + '<span class="venda-hora">' + hora + '</span>'
+          + '<span class="venda-forma">' + (v.formaPagamento || '—') + '</span>'
+          + '<span class="venda-total">' + moeda(v.total) + '</span>'
+          + btnCancelar
+          + '</div>';
+      });
+      // event delegation para botões de cancelar
+      listaEl.querySelectorAll('.btn-cancelar-venda').forEach(function (b) {
+        b.addEventListener('click', function () {
+          document.getElementById('cancelar-venda-id').value = this.dataset.id;
+          document.getElementById('cancelar-venda-desc').textContent = 'Venda: ' + this.dataset.desc;
+          document.getElementById('cancelar-motivo').value = '';
+          document.getElementById('cancelar-erro').classList.add('oculto');
+          abrirModal('modal-cancelar-venda');
+        });
+      });
+    } catch (ex) { listaEl.innerHTML = '<p class="texto-vazio">' + esc(ex.message) + '</p>'; }
+  }
+
+  document.getElementById('btn-confirmar-cancelar-venda').addEventListener('click', async function () {
+    var vendaId = document.getElementById('cancelar-venda-id').value;
+    var motivo = document.getElementById('cancelar-motivo').value.trim();
+    var erroEl = document.getElementById('cancelar-erro');
+    if (!motivo) { erroEl.textContent = 'Informe o motivo do cancelamento.'; erroEl.classList.remove('oculto'); return; }
+    erroEl.classList.add('oculto');
+    var btn = this;
+    btn.disabled = true; btn.textContent = 'Cancelando...';
+    try {
+      var r = await chamarGas({
+        acao: 'cancelarVenda',
+        perfil: estado.usuario.perfil,
+        vendaId: vendaId,
+        motivo: motivo,
+        operadorId: estado.usuario.id
+      });
+      if (r.ok) {
+        fecharModal('modal-cancelar-venda');
+        mostrarToast('🚫 Venda cancelada');
+        // recarregar lista com as mesmas datas
+        var di = document.getElementById('rel-data-inicio').value;
+        var df = document.getElementById('rel-data-fim').value;
+        if (di && df) carregarVendasLista(di, df);
+      } else {
+        erroEl.textContent = r.erro || 'Erro ao cancelar.';
+        erroEl.classList.remove('oculto');
+      }
+    } catch (ex) {
+      erroEl.textContent = ex.message;
+      erroEl.classList.remove('oculto');
+    }
+    btn.disabled = false; btn.textContent = 'Cancelar venda';
   });
 
   // ─────────────────────────────
@@ -1640,6 +1810,267 @@
       +'<h2>🏆 Top 10 Produtos</h2><table><tr><th>#</th><th>Produto</th><th>Qtd</th><th>Total</th></tr>'+topLinhas+'</table>'
       +'<h2>📄 Vendas do dia</h2><table><tr><th>#</th><th>Hora</th><th>Total</th><th>Pagamento</th></tr>'+linhas+'</table>'
       +'</body></html>';
+  }
+
+  // ─────────────────────────────
+  // RECEBIMENTO DE MERCADORIA (Fase 2)
+  // ─────────────────────────────
+
+  async function carregarRecebimento() {
+    var div = document.getElementById('recebimento-lista');
+    div.innerHTML = '<div class="carregando">Carregando recebimentos...</div>';
+    try {
+      var r = await chamarGas({ acao: 'getRecebimentos', perfil: estado.usuario.perfil });
+      if (!r.ok) { div.innerHTML = '<div class="carregando">Erro ao carregar.</div>'; return; }
+      if (!r.recebimentos.length) {
+        div.innerHTML = '<div class="carregando">Nenhum recebimento registrado.</div>';
+        return;
+      }
+      var html = '<table><thead><tr><th>Data</th><th>Fornecedor</th><th>Nota Fiscal</th><th>Itens</th><th>Operador</th></tr></thead><tbody>';
+      r.recebimentos.forEach(function (rec) {
+        html += '<tr>' +
+          '<td>' + dataHora(rec.data) + '</td>' +
+          '<td>' + esc(rec.fornecedor || '—') + '</td>' +
+          '<td>' + esc(rec.notaFiscal || '—') + '</td>' +
+          '<td>' + (rec.totalItens || (rec.itens && rec.itens.length) || 0) + ' iten(s)</td>' +
+          '<td>' + esc(rec.operadorNome || '—') + '</td>' +
+          '</tr>';
+        // expandir itens se houver
+        if (rec.itens && rec.itens.length) {
+          html += '<tr><td colspan="5" class="rec-itens-detalhe"><ul>';
+          rec.itens.forEach(function (it) {
+            html += '<li>' + esc(it.produtoNome || it.produtoId) + ' — ' + it.quantidade + ' un';
+            if (it.loteNumero) html += ' | Lote: ' + esc(it.loteNumero);
+            if (it.dataValidade) html += ' | Val: ' + it.dataValidade.split('-').reverse().join('/');
+            html += '</li>';
+          });
+          html += '</ul></td></tr>';
+        }
+      });
+      html += '</tbody></table>';
+      div.innerHTML = html;
+    } catch (err) {
+      div.innerHTML = '<div class="carregando">Sem conexão. Tente novamente.</div>';
+    }
+  }
+
+  // ─── Formulário de novo recebimento ───
+
+  function _criarLinhaRecItem(idx) {
+    var row = document.createElement('div');
+    row.className = 'rec-item-row';
+    row.dataset.idx = idx;
+    row.innerHTML =
+      '<div class="rec-busca-wrapper"><input type="text" class="rec-prod-busca" placeholder="Produto..." autocomplete="off"></div>' +
+      '<input type="number" class="rec-qtd" placeholder="Qtd" min="0.01" step="0.01" inputmode="decimal" value="1">' +
+      '<input type="number" class="rec-custo" placeholder="Custo R$" min="0" step="0.01" inputmode="decimal">' +
+      '<input type="text" class="rec-lote" placeholder="Lote (opcional)">' +
+      '<input type="date" class="rec-validade" title="Data de validade">' +
+      '<button class="btn-link rec-remover-item" title="Remover">✕</button>';
+    // busca de produto com autocomplete do cache local
+    var wrapper    = row.querySelector('.rec-busca-wrapper');
+    var inputBusca = row.querySelector('.rec-prod-busca');
+    inputBusca.addEventListener('input', function () {
+      var q = inputBusca.value.toLowerCase();
+      if (q.length < 2) { wrapper.querySelector('.rec-sugestoes') && wrapper.querySelector('.rec-sugestoes').remove(); return; }
+      var sug = wrapper.querySelector('.rec-sugestoes');
+      if (!sug) { sug = document.createElement('div'); sug.className = 'rec-sugestoes pdv-resultados'; wrapper.appendChild(sug); }
+      var matches = estado.produtos.filter(function (p) { return p.nome.toLowerCase().includes(q) || (p.codigoBarras && p.codigoBarras.includes(q)); }).slice(0, 8);
+      if (!matches.length) { sug.remove(); return; }
+      sug.innerHTML = '';
+      sug.classList.remove('oculto');
+      matches.forEach(function (prod) {
+        var item = document.createElement('div');
+        item.className = 'pdv-resultado-item';
+        item.textContent = prod.nome + (prod.codigoBarras ? ' — ' + prod.codigoBarras : '');
+        item.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        item.addEventListener('click', function () {
+          inputBusca.value = prod.nome;
+          inputBusca.dataset.produtoId   = prod.id;
+          inputBusca.dataset.barcode     = prod.codigoBarras || '';
+          row.querySelector('.rec-custo').value = prod.precoCusto || '';
+          sug.remove();
+        });
+        sug.appendChild(item);
+      });
+    });
+    inputBusca.addEventListener('blur', function () { setTimeout(function () { var s = wrapper.querySelector('.rec-sugestoes'); if (s) s.remove(); }, 200); });
+    row.querySelector('.rec-remover-item').addEventListener('click', function () { row.remove(); });
+    return row;
+  }
+
+  document.getElementById('btn-rec-add-item').addEventListener('click', function () {
+    var lista = document.getElementById('rec-itens-lista');
+    lista.appendChild(_criarLinhaRecItem(lista.children.length));
+  });
+
+  document.getElementById('btn-salvar-recebimento').addEventListener('click', async function () {
+    var btn = this;
+    var fornecedor = document.getElementById('rec-fornecedor').value.trim();
+    var nf         = document.getElementById('rec-nf').value.trim();
+    var erroEl     = document.getElementById('rec-erro');
+    erroEl.classList.add('oculto');
+    // coletar itens das linhas
+    var linhas = document.querySelectorAll('.rec-item-row');
+    if (!linhas.length) { erroEl.textContent = 'Adicione pelo menos um item.'; erroEl.classList.remove('oculto'); return; }
+    var itens = [];
+    var ok = true;
+    linhas.forEach(function (row) {
+      var inputBusca = row.querySelector('.rec-prod-busca');
+      var pid = inputBusca.dataset.produtoId;
+      var nome = inputBusca.value.trim();
+      var qtd  = parseFloat(row.querySelector('.rec-qtd').value) || 0;
+      if (!pid || !nome || qtd <= 0) { ok = false; return; }
+      itens.push({
+        produtoId:    pid,
+        codigoBarras: inputBusca.dataset.barcode || '',
+        produtoNome:  nome,
+        quantidade:   qtd,
+        precoCusto:   parseFloat(row.querySelector('.rec-custo').value) || 0,
+        loteNumero:   row.querySelector('.rec-lote').value.trim(),
+        dataValidade: row.querySelector('.rec-validade').value
+      });
+    });
+    if (!ok || !itens.length) { erroEl.textContent = 'Selecione um produto com quantidade válida em todos os itens.'; erroEl.classList.remove('oculto'); return; }
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    try {
+      var r = await chamarGas({
+        acao:         'registrarRecebimento',
+        perfil:       estado.usuario.perfil,
+        operadorId:   estado.usuario.id,
+        operadorNome: estado.usuario.nome,
+        fornecedor:   fornecedor,
+        notaFiscal:   nf,
+        itens:        itens
+      });
+      if (r.ok) {
+        App.fecharModal('modal-recebimento');
+        mostrarToast('✅ Recebimento registrado com sucesso!');
+        // atualizar cache de produtos (estoque mudou)
+        if (estado.telaAtual === 'recebimento') carregarRecebimento();
+        if (estado.telaAtual === 'estoque') carregarEstoque();
+      } else {
+        erroEl.textContent = r.erro || 'Erro ao registrar.';
+        erroEl.classList.remove('oculto');
+      }
+    } catch (_) {
+      erroEl.textContent = 'Erro inesperado ao registrar. Tente novamente.';
+      erroEl.classList.remove('oculto');
+    } finally {
+      btn.disabled = false; btn.textContent = '✅ Registrar recebimento';
+    }
+  });
+
+  document.getElementById('btn-novo-recebimento').addEventListener('click', async function () {
+    // resetar form
+    document.getElementById('rec-fornecedor').value = '';
+    document.getElementById('rec-nf').value = '';
+    document.getElementById('rec-itens-lista').innerHTML = '';
+    document.getElementById('rec-erro').classList.add('oculto');
+    // garantir cache de produtos para o autocomplete
+    if (!estado.produtos.length) {
+      try {
+        var rp = await chamarGas({ acao: 'getProdutos', perfil: estado.usuario.perfil });
+        if (rp.ok) rp.produtos.forEach(function (p) { upsertCache(p); });
+      } catch (_) {}
+    }
+    // adicionar uma linha inicial
+    var lista = document.getElementById('rec-itens-lista');
+    lista.appendChild(_criarLinhaRecItem(0));
+    abrirModal('modal-recebimento');
+  });
+
+  // ─────────────────────────────
+  // LOTES (modal — abre do estoque)
+  // ─────────────────────────────
+
+  async function abrirModalLotes(produtoId, nomeProduto) {
+    document.getElementById('modal-lotes-titulo').textContent = 'Lotes — ' + (nomeProduto || produtoId);
+    document.getElementById('modal-lotes-corpo').innerHTML = '<div class="carregando">Carregando lotes...</div>';
+    abrirModal('modal-lotes');
+    try {
+      var r = await chamarGas({ acao: 'getLotes', perfil: estado.usuario.perfil, produtoId: produtoId });
+      if (!r.ok) { document.getElementById('modal-lotes-corpo').innerHTML = '<p class="erro-inline">Erro ao carregar lotes.</p>'; return; }
+      if (!r.lotes.length) {
+        document.getElementById('modal-lotes-corpo').innerHTML =
+          '<p style="color:var(--texto2)">Nenhum lote cadastrado para este produto.<br>' +
+          'Os lotes são criados automaticamente no Recebimento.</p>';
+        return;
+      }
+      var hoje = new Date(); hoje.setHours(0,0,0,0);
+      var html = '<p class="subtitulo" style="margin-bottom:8px">Ordem FIFO — o primeiro lote será vendido primeiro</p>' +
+        '<table><thead><tr><th>#</th><th>Nº Lote</th><th>Validade</th><th>Dias</th><th>Qtd</th><th>Entrada</th><th>Fornecedor</th></tr></thead><tbody>';
+      r.lotes.forEach(function (l, i) {
+        var tagVal = '';
+        if (l.vencido) tagVal = '<span class="tag-vencido">⚠ Vencido</span>';
+        else if (l.diasRestantes !== null && l.diasRestantes <= 15) tagVal = '<span class="tag-vencendo">(' + l.diasRestantes + 'd)</span>';
+        var dvFmt = l.dataValidade ? l.dataValidade.split('-').reverse().join('/') : '—';
+        var deFmt = l.dataEntrada  ? l.dataEntrada.split('-').reverse().join('/')  : '—';
+        html += '<tr' + (i === 0 ? ' class="lote-proximo"' : '') + '>' +
+          '<td>' + (i + 1) + (i === 0 ? ' <span class="tag-proximo">→ próximo</span>' : '') + '</td>' +
+          '<td>' + esc(l.numero || '—') + '</td>' +
+          '<td>' + dvFmt + ' ' + tagVal + '</td>' +
+          '<td>' + (l.diasRestantes !== null ? l.diasRestantes : '—') + '</td>' +
+          '<td><strong>' + l.quantidade + '</strong></td>' +
+          '<td>' + deFmt + '</td>' +
+          '<td>' + esc(l.fornecedor || '—') + '</td>' +
+          '</tr>';
+      });
+      html += '</tbody></table>';
+      document.getElementById('modal-lotes-corpo').innerHTML = html;
+    } catch (_) {
+      document.getElementById('modal-lotes-corpo').innerHTML = '<p class="erro-inline">Sem conexão.</p>';
+    }
+  }
+
+  // ─────────────────────────────
+  // RODÍZIO (Fase 2)
+  // ─────────────────────────────
+
+  async function carregarRodizio() {
+    var div = document.getElementById('rodizio-lista');
+    var sub = document.getElementById('rodizio-subtitulo');
+    div.innerHTML = '<div class="carregando">Carregando...</div>';
+    if (sub) sub.textContent = '';
+    try {
+      var r = await chamarGas({ acao: 'getRodizio', perfil: estado.usuario.perfil });
+      if (!r.ok) { div.innerHTML = '<div class="carregando">Erro ao carregar.</div>'; return; }
+      if (!r.itens.length) {
+        div.innerHTML = '<div class="carregando">✅ Nenhum produto precisa de rodízio no momento.</div>';
+        return;
+      }
+      var urgentes = r.itens.filter(function (it) { return it.urgencia > 0; }).length;
+      if (sub) sub.textContent = 'alerta ' + r.diasAlerta + ' dias · ' + r.itens.length + ' produto(s) · ' + urgentes + ' urgente(s)';
+      var html = '';
+      r.itens.forEach(function (item) {
+        var corHeader = item.temVencido ? 'rodizio-urgente' : (item.temExpiraBreve ? 'rodizio-atencao' : 'rodizio-normal');
+        html += '<div class="rodizio-card ' + corHeader + '">' +
+          '<div class="rodizio-card-header">' +
+            '<strong>' + esc(item.nome) + '</strong>' +
+            (item.categoria ? ' <span class="badge-perfil">' + esc(item.categoria) + '</span>' : '') +
+            (item.temVencido ? ' <span class="tag-vencido">⚠ Vencido</span>' : '') +
+            (item.temExpiraBreve ? ' <span class="tag-vencendo">⏱ Vence em breve</span>' : '') +
+          '</div>' +
+          '<div class="rodizio-lotes">';
+        item.lotes.forEach(function (l, i) {
+          var dvFmt = l.dataValidade ? l.dataValidade.split('-').reverse().join('/') : '—';
+          var tagVal = '';
+          if (l.vencido) tagVal = '<span class="tag-vencido">⚠ Vencido</span>';
+          else if (l.expiraBreve) tagVal = '<span class="tag-vencendo">⏱</span>';
+          html += '<div class="rodizio-lote' + (i === 0 ? ' lote-proximo' : '') + '">' +
+            (i === 0 ? '<span class="tag-proximo">→</span> ' : '') +
+            '<span>Val: ' + dvFmt + ' ' + tagVal + '</span>' +
+            '<span>' + l.quantidade + ' un</span>' +
+            (l.numero ? '<span>Lote: ' + esc(l.numero) + '</span>' : '') +
+            (l.diasRestantes !== null ? '<span class="lote-dias">' + l.diasRestantes + 'd</span>' : '') +
+          '</div>';
+        });
+        html += '</div></div>';
+      });
+      div.innerHTML = html;
+    } catch (err) {
+      div.innerHTML = '<div class="carregando">Sem conexão. Tente novamente.</div>';
+    }
   }
 
   // ─────────────────────────────

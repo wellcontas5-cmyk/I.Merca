@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.3 — 2026-12-17
+// Versão 2.5 — 2026-12-17
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.3', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.5', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── Rotas admin (token especial, sem cliente específico) ──
@@ -85,7 +85,7 @@ function _rotear(p) {
       if (hoje > venc) diasAtraso = Math.floor((hoje - venc) / 86400000);
     }
     if (diasAtraso > 30) return { ok: false, bloqueado: true, diasAtraso: diasAtraso, erro: 'Conta suspensa por inadimplência ('+diasAtraso+'d). Regularize pelo suporte I.Merca.' };
-    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig'];
+    var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda'];
     if (diasAtraso >= 16 && acoesEscrita.indexOf(acao) >= 0) {
       return { ok: false, somenteLeituira: true, diasAtraso: diasAtraso, erro: 'Conta em modo leitura por atraso. Regularize para continuar registrando.' };
     }
@@ -118,6 +118,13 @@ function _rotear(p) {
       case 'getProdutosVencendo':  return getProdutosVencendo(p, ss);
       case 'exportarBackup':       return exportarBackup(p, ss, cliente);
       case 'restaurarBackup':      return restaurarBackup(p, ss, cliente);
+      case 'registrarRecebimento': return registrarRecebimento(p, ss);
+      case 'getLotes':             return getLotes(p, ss);
+      case 'getRodizio':           return getRodizio(p, ss);
+      case 'getRecebimentos':      return getRecebimentos(p, ss);
+      case 'registrarMovCaixa':    return registrarMovCaixa(p, ss);
+      case 'getMovCaixa':          return getMovCaixa(p, ss);
+      case 'getVendasLista':       return getVendasLista(p, ss);
       default: return { ok: false, erro: 'Ação desconhecida: ' + acao };
     }
   } catch (err) {
@@ -505,7 +512,20 @@ function _calcularTotaisCaixa(caixaId, ss) {
     else if (forma === 'pix')                                           pix += linhas[i][5]||0;
     else { try { var pg=JSON.parse(linhas[i][8]); dinheiro+=pg.dinheiro||0; cartao+=pg.cartao||0; pix+=pg.pix||0; } catch(_) {} }
   }
-  return { totalVendas: totalVendas, dinheiro: dinheiro, cartao: cartao, pix: pix };
+  // incluir sangrias e suprimentos no saldo esperado de dinheiro
+  var totalSangria = 0, totalSuprimento = 0;
+  var abaMovCaixa = ss.getSheetByName('MovCaixa');
+  if (abaMovCaixa) {
+    var movLinhas = abaMovCaixa.getDataRange().getValues();
+    for (var j = 1; j < movLinhas.length; j++) {
+      if (movLinhas[j][1] !== caixaId) continue;
+      var val = parseFloat(movLinhas[j][5]) || 0;
+      if (movLinhas[j][4] === 'sangria')     totalSangria    += val;
+      else if (movLinhas[j][4] === 'suprimento') totalSuprimento += val;
+    }
+  }
+  return { totalVendas: totalVendas, dinheiro: dinheiro, cartao: cartao, pix: pix,
+           totalSangria: totalSangria, totalSuprimento: totalSuprimento };
 }
 
 // ─────────────────────────────────────────
@@ -538,6 +558,14 @@ function registrarVenda(p, ss) {
     }
   }
   _registrarMovimentacao(p.itens, id, p.operadorId, ss);
+  // FIFO: deduzir dos lotes (retrocompatível — só se a aba Lotes existir)
+  var abaLotes = ss.getSheetByName('Lotes');
+  if (abaLotes) {
+    var linhasLotes = abaLotes.getDataRange().getValues();
+    for (var fi = 0; fi < p.itens.length; fi++) {
+      _fifoDeductLotes(p.itens[fi].produtoId, p.itens[fi].qtd, abaLotes, linhasLotes);
+    }
+  }
   return { ok: true, vendaId: id, horario: agora };
 }
 
@@ -551,6 +579,14 @@ function cancelarVenda(p, ss) {
       if (linhas[i][9] === 'cancelada') return { ok: false, erro: 'Venda já cancelada.' };
       aba.getRange(i+1, 10).setValue('cancelada');
       _reverterEstoque(_getItensDaVenda(p.vendaId, ss), ss);
+      // auditoria: registrar cancelamento com motivo no StockMovements
+      var motivo = p.motivo || 'Sem motivo informado';
+      var canceladoPor = p.operadorId || '';
+      _aba(ss,'StockMovements').appendRow([
+        Utilities.getUuid(), '', 'cancelamento_venda', 0,
+        'Venda ' + p.vendaId + ' cancelada. Motivo: ' + motivo,
+        canceladoPor, new Date().toISOString()
+      ]);
       return { ok: true };
     }
   }
@@ -586,6 +622,270 @@ function _registrarMovimentacao(itens, vendaId, operadorId, ss) {
     aba.appendRow([Utilities.getUuid(), itens[i].produtoId, 'saida_venda',
       -Math.abs(parseFloat(itens[i].qtd)), 'Venda '+vendaId, operadorId, agora]);
   }
+}
+
+// ─────────────────────────────────────────
+// SANGRIA, SUPRIMENTO E VENDAS LISTA (Fase 3)
+// ─────────────────────────────────────────
+
+var MOVCAIXA_COLS = ['id','caixaId','operadorId','operadorNome','tipo','valor','motivo','dataHora'];
+
+function registrarMovCaixa(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','caixa']);
+  _exigir(p, ['caixaId','tipo','valor']);
+  if (p.tipo !== 'sangria' && p.tipo !== 'suprimento')
+    return { ok: false, erro: 'Tipo inválido. Use sangria ou suprimento.' };
+  var valor = parseFloat(p.valor);
+  if (isNaN(valor) || valor <= 0) return { ok: false, erro: 'Valor inválido.' };
+  // verificar que o caixa está aberto
+  var caixaLinhas = _aba(ss,'CaixaSessoes').getDataRange().getValues();
+  var caixaOk = false;
+  for (var i = 1; i < caixaLinhas.length; i++) {
+    if (caixaLinhas[i][0] === p.caixaId && caixaLinhas[i][5] === 'aberto') { caixaOk = true; break; }
+  }
+  if (!caixaOk) return { ok: false, erro: 'Caixa não encontrado ou já fechado.' };
+  var aba = _abaOuCriar(ss, 'MovCaixa', MOVCAIXA_COLS);
+  var id = Utilities.getUuid();
+  aba.appendRow([id, p.caixaId, p.operadorId||'', p.operadorNome||'',
+    p.tipo, valor, p.motivo||'', new Date().toISOString()]);
+  return { ok: true, id: id };
+}
+
+function getMovCaixa(p, ss) {
+  _exigir(p, ['caixaId']);
+  var aba = ss.getSheetByName('MovCaixa');
+  if (!aba) return { ok: true, movs: [] };
+  var linhas = aba.getDataRange().getValues();
+  var movs = [];
+  for (var i = 1; i < linhas.length; i++) {
+    if (linhas[i][1] !== p.caixaId) continue;
+    movs.push({ id: linhas[i][0], tipo: linhas[i][4], valor: linhas[i][5],
+                motivo: linhas[i][6], dataHora: linhas[i][7] });
+  }
+  return { ok: true, movs: movs };
+}
+
+function getVendasLista(p, ss) {
+  _verificarPerfil(p, ['admin','gerente']);
+  var hoje = new Date().toISOString().split('T')[0];
+  var di = new Date((p.dataInicio || hoje + 'T00:00:00'));
+  var df = new Date((p.dataFim    || hoje + 'T23:59:59'));
+  df.setHours(23,59,59);
+  var linhas = _aba(ss,'Sales').getDataRange().getValues();
+  var vendas = [];
+  for (var i = 1; i < linhas.length; i++) {
+    var dt = new Date(linhas[i][4]);
+    if (dt < di || dt > df) continue;
+    vendas.push({ id: linhas[i][0], caixaId: linhas[i][1], operadorNome: linhas[i][3],
+                  dataHora: linhas[i][4], total: linhas[i][5], desconto: linhas[i][6],
+                  formaPagamento: linhas[i][7], status: linhas[i][9] });
+  }
+  vendas.sort(function(a,b){ return new Date(b.dataHora) - new Date(a.dataHora); });
+  return { ok: true, vendas: vendas };
+}
+
+// ─────────────────────────────────────────
+// LOTES, RECEBIMENTO E RODÍZIO (Fase 2)
+// ─────────────────────────────────────────
+
+var LOTES_COLS            = ['id','produtoId','codigoBarras','numero','dataValidade','quantidade','dataEntrada','fornecedor','notaFiscal','updatedAt'];
+var RECEBIMENTOS_COLS     = ['id','data','operadorId','operadorNome','fornecedor','notaFiscal','totalItens','createdAt'];
+var RECEBIMENTO_ITENS_COLS = ['id','recebimentoId','produtoId','produtoNome','quantidade','precoCusto','loteNumero','dataValidade','createdAt'];
+
+// Deduz de lotes no padrão FIFO (data de validade mais próxima primeiro).
+// Retrocompatível: se o produto não tem lotes, não faz nada (estoque já foi decrementado em registrarVenda).
+function _fifoDeductLotes(produtoId, qtdVendida, abaLotes, linhasLotes) {
+  var lotesIdx = [];
+  for (var i = 1; i < linhasLotes.length; i++) {
+    var l = linhasLotes[i];
+    if (!l[0] || l[1] !== produtoId) continue;
+    var qtd = parseFloat(l[5]) || 0;
+    if (qtd <= 0) continue;
+    lotesIdx.push({ row: i, dv: l[4] ? l[4].toString().split('T')[0] : '', de: l[6] ? l[6].toString() : '', qtd: qtd });
+  }
+  if (!lotesIdx.length) return; // produto sem lotes — estoque já ajustado em registrarVenda
+  // FIFO: validade mais próxima primeiro; lotes sem validade vão ao final
+  lotesIdx.sort(function(a, b) {
+    if (!a.dv && !b.dv) return 0;
+    if (!a.dv) return 1;
+    if (!b.dv) return -1;
+    if (a.dv < b.dv) return -1;
+    if (a.dv > b.dv) return 1;
+    return a.de < b.de ? -1 : 1;
+  });
+  var restante = parseFloat(qtdVendida);
+  for (var j = 0; j < lotesIdx.length && restante > 0; j++) {
+    var lote = lotesIdx[j];
+    var deducao = Math.min(lote.qtd, restante);
+    var novaQtd = lote.qtd - deducao;
+    abaLotes.getRange(lote.row + 1, 6).setValue(novaQtd);
+    linhasLotes[lote.row][5] = novaQtd;
+    restante -= deducao;
+  }
+}
+
+function registrarRecebimento(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','repositor']);
+  _exigir(p, ['itens','operadorId','operadorNome']);
+  if (!p.itens || !p.itens.length) return { ok: false, erro: 'Recebimento sem itens.' };
+  var id    = Utilities.getUuid();
+  var agora = new Date().toISOString();
+  var abaRec   = _abaOuCriar(ss, 'Recebimentos',     RECEBIMENTOS_COLS);
+  var abaItems = _abaOuCriar(ss, 'RecebimentoItens',  RECEBIMENTO_ITENS_COLS);
+  var abaLotes = _abaOuCriar(ss, 'Lotes',             LOTES_COLS);
+  var abaProd  = _aba(ss, 'Products');
+  var abaMov   = _aba(ss, 'StockMovements');
+  var linhasProd = abaProd.getDataRange().getValues();
+  abaRec.appendRow([id, agora, p.operadorId, p.operadorNome||'', p.fornecedor||'', p.notaFiscal||'', p.itens.length, agora]);
+  for (var j = 0; j < p.itens.length; j++) {
+    var item = p.itens[j];
+    var loteId = Utilities.getUuid();
+    var qtd    = parseFloat(item.quantidade) || 0;
+    abaLotes.appendRow([loteId, item.produtoId, item.codigoBarras||'',
+      item.loteNumero||'', item.dataValidade||'', qtd, agora,
+      p.fornecedor||'', p.notaFiscal||'', agora]);
+    abaItems.appendRow([Utilities.getUuid(), id, item.produtoId, item.produtoNome||'',
+      qtd, parseFloat(item.precoCusto)||0, item.loteNumero||'', item.dataValidade||'', agora]);
+    // atualizar estoque no Products
+    for (var k = 1; k < linhasProd.length; k++) {
+      if (linhasProd[k][0] === item.produtoId) {
+        var novoEst = (parseFloat(linhasProd[k][7])||0) + qtd;
+        abaProd.getRange(k+1, 8).setValue(novoEst);
+        linhasProd[k][7] = novoEst;
+        // atualizar precoCusto se informado
+        if (item.precoCusto) {
+          abaProd.getRange(k+1, 6).setValue(parseFloat(item.precoCusto));
+          linhasProd[k][5] = parseFloat(item.precoCusto);
+        }
+        break;
+      }
+    }
+    abaMov.appendRow([Utilities.getUuid(), item.produtoId, 'entrada_recebimento',
+      qtd, 'Recebimento '+id+(p.notaFiscal ? ' NF:'+p.notaFiscal : ''), p.operadorId, agora]);
+  }
+  return { ok: true, recebimentoId: id };
+}
+
+function getLotes(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','repositor','caixa']);
+  var abaLotes = _abaOuCriar(ss, 'Lotes', LOTES_COLS);
+  var linhas   = abaLotes.getDataRange().getValues();
+  var hoje     = new Date(); hoje.setHours(0,0,0,0);
+  var lotes    = [];
+  for (var i = 1; i < linhas.length; i++) {
+    var l = linhas[i];
+    if (!l[0]) continue;
+    if (p.produtoId && l[1] !== p.produtoId) continue;
+    var qtd = parseFloat(l[5]) || 0;
+    if (!p.incluirZerados && qtd <= 0) continue;
+    var dv = l[4] ? new Date(l[4].toString().split('T')[0]) : null;
+    lotes.push({
+      id: l[0], produtoId: l[1], codigoBarras: l[2], numero: l[3],
+      dataValidade: l[4] ? l[4].toString().split('T')[0] : '',
+      quantidade: qtd,
+      dataEntrada: l[6] ? new Date(l[6]).toISOString().split('T')[0] : '',
+      fornecedor: l[7], notaFiscal: l[8],
+      diasRestantes: dv ? Math.ceil((dv - hoje) / 86400000) : null,
+      vencido: dv ? dv < hoje : false
+    });
+  }
+  lotes.sort(function(a, b) {
+    if (!a.dataValidade && !b.dataValidade) return 0;
+    if (!a.dataValidade) return 1;
+    if (!b.dataValidade) return -1;
+    if (a.dataValidade < b.dataValidade) return -1;
+    if (a.dataValidade > b.dataValidade) return 1;
+    return a.dataEntrada < b.dataEntrada ? -1 : 1;
+  });
+  return { ok: true, lotes: lotes };
+}
+
+function getRodizio(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','repositor']);
+  var diasAlerta = parseInt((_getConfigMap(ss)).alertaValidadeDias) || 15;
+  var abaLotes   = _abaOuCriar(ss, 'Lotes', LOTES_COLS);
+  var linhas     = abaLotes.getDataRange().getValues();
+  var hoje       = new Date(); hoje.setHours(0,0,0,0);
+  var limite     = new Date(hoje); limite.setDate(limite.getDate() + diasAlerta);
+  // agrupar por produto
+  var porProduto = {};
+  for (var i = 1; i < linhas.length; i++) {
+    var l = linhas[i];
+    if (!l[0] || (parseFloat(l[5])||0) <= 0) continue;
+    var pid = l[1];
+    if (!porProduto[pid]) porProduto[pid] = [];
+    var dv = l[4] ? new Date(l[4].toString().split('T')[0]) : null;
+    porProduto[pid].push({
+      id: l[0], numero: l[3],
+      dataValidade: l[4] ? l[4].toString().split('T')[0] : '',
+      quantidade: parseFloat(l[5])||0,
+      dataEntrada: l[6] ? new Date(l[6]).toISOString().split('T')[0] : '',
+      fornecedor: l[7],
+      vencido:     dv ? dv < hoje      : false,
+      expiraBreve: dv ? (dv >= hoje && dv <= limite) : false,
+      diasRestantes: dv ? Math.ceil((dv - hoje) / 86400000) : null
+    });
+  }
+  // nomes dos produtos
+  var linhasProd = _aba(ss, 'Products').getDataRange().getValues();
+  var nomes = {};
+  for (var j = 1; j < linhasProd.length; j++) {
+    if (linhasProd[j][0]) nomes[linhasProd[j][0]] = { nome: linhasProd[j][2], categoria: linhasProd[j][3] };
+  }
+  var itens = [];
+  for (var pid in porProduto) {
+    var lotes = porProduto[pid];
+    lotes.sort(function(a, b) {
+      if (!a.dataValidade && !b.dataValidade) return 0;
+      if (!a.dataValidade) return 1;
+      if (!b.dataValidade) return -1;
+      return a.dataValidade < b.dataValidade ? -1 : (a.dataValidade > b.dataValidade ? 1 : 0);
+    });
+    var temVencido     = lotes.some(function(l) { return l.vencido; });
+    var temExpiraBreve = lotes.some(function(l) { return l.expiraBreve; });
+    var precisaRodizio = lotes.length > 1;
+    if (temVencido || temExpiraBreve || precisaRodizio) {
+      itens.push({
+        produtoId:    pid,
+        nome:         nomes[pid] ? nomes[pid].nome     : '(produto removido)',
+        categoria:    nomes[pid] ? nomes[pid].categoria : '',
+        lotes:        lotes,
+        temVencido:   temVencido,
+        temExpiraBreve: temExpiraBreve,
+        urgencia:     temVencido ? 2 : (temExpiraBreve ? 1 : 0)
+      });
+    }
+  }
+  itens.sort(function(a, b) { return b.urgencia - a.urgencia; });
+  return { ok: true, itens: itens, diasAlerta: diasAlerta };
+}
+
+function getRecebimentos(p, ss) {
+  _verificarPerfil(p, ['admin','gerente','repositor']);
+  var abaRec   = _abaOuCriar(ss, 'Recebimentos',    RECEBIMENTOS_COLS);
+  var abaItems = _abaOuCriar(ss, 'RecebimentoItens', RECEBIMENTO_ITENS_COLS);
+  var linhas   = abaRec.getDataRange().getValues();
+  var linhasIt = abaItems.getDataRange().getValues();
+  // índice de itens por recebimento
+  var itensMap = {};
+  for (var i = 1; i < linhasIt.length; i++) {
+    var l = linhasIt[i];
+    if (!l[0]) continue;
+    var rid = l[1];
+    if (!itensMap[rid]) itensMap[rid] = [];
+    itensMap[rid].push({ produtoId: l[2], produtoNome: l[3],
+      quantidade: l[4], precoCusto: l[5], loteNumero: l[6], dataValidade: l[7] });
+  }
+  var limite       = parseInt(p.limite) || 20;
+  var recebimentos = [];
+  for (var i = linhas.length - 1; i >= 1 && recebimentos.length < limite; i--) {
+    var l = linhas[i];
+    if (!l[0]) continue;
+    recebimentos.push({ id: l[0], data: l[1], operadorId: l[2], operadorNome: l[3],
+      fornecedor: l[4], notaFiscal: l[5], totalItens: l[6],
+      itens: itensMap[l[0]] || [] });
+  }
+  return { ok: true, recebimentos: recebimentos };
 }
 
 // ─────────────────────────────────────────
@@ -831,7 +1131,11 @@ function _inicializarAbasCliente(ss, nomeLoja, cnpj) {
     Sales:          ['id','caixaId','operadorId','operadorNome','dataHora','total','desconto','formaPagamento','pagamentos','status','deviceId'],
     SaleItems:      ['vendaId','produtoId','codigoBarras','nome','qtd','precoUnitario','total'],
     CaixaSessoes:   ['id','operadorId','operadorNome','abertura','fechamento','status','valorAbertura','totalVendas','totalDinheiro','totalCartao','totalPix','observacao'],
-    StockMovements: ['id','produtoId','tipo','qtd','motivo','operadorId','dataHora']
+    StockMovements:   ['id','produtoId','tipo','qtd','motivo','operadorId','dataHora'],
+    Lotes:            ['id','produtoId','codigoBarras','numero','dataValidade','quantidade','dataEntrada','fornecedor','notaFiscal','updatedAt'],
+    Recebimentos:     ['id','data','operadorId','operadorNome','fornecedor','notaFiscal','totalItens','createdAt'],
+    RecebimentoItens: ['id','recebimentoId','produtoId','produtoNome','quantidade','precoCusto','loteNumero','dataValidade','createdAt'],
+    MovCaixa:         ['id','caixaId','operadorId','operadorNome','tipo','valor','motivo','dataHora']
   };
   for (var nome in abas) {
     var aba = ss.getSheetByName(nome) || ss.insertSheet(nome);
@@ -1308,6 +1612,17 @@ function restaurarBackup(p, ss, cliente) {
 function _aba(ss, nome) {
   var aba = ss.getSheetByName(nome);
   if (!aba) throw new Error('Aba "' + nome + '" não encontrada. Execute a inicialização.');
+  return aba;
+}
+
+// cria a aba se não existir — usada para abas adicionadas em Fase 2 (clientes antigos)
+function _abaOuCriar(ss, nome, colunas) {
+  var aba = ss.getSheetByName(nome);
+  if (!aba) {
+    aba = ss.insertSheet(nome);
+    if (colunas && colunas.length)
+      aba.getRange(1, 1, 1, colunas.length).setValues([colunas]).setFontWeight('bold').setBackground('#1a73e8').setFontColor('#fff');
+  }
   return aba;
 }
 

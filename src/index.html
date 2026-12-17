@@ -85,6 +85,8 @@
       <li><a href="#pdv" class="nav-item" data-tela="pdv">🛒 PDV — Venda</a></li>
       <li><a href="#estoque" class="nav-item" data-tela="estoque">📦 Estoque</a></li>
       <li><a href="#relatorios" class="nav-item" data-tela="relatorios">📊 Relatórios</a></li>
+      <li class="apenas-estoque-acima"><a href="#recebimento" class="nav-item" data-tela="recebimento">📥 Recebimento</a></li>
+      <li class="apenas-estoque-acima"><a href="#rodizio" class="nav-item" data-tela="rodizio">🔄 Rodízio</a></li>
       <li class="apenas-admin"><a href="#usuarios" class="nav-item" data-tela="usuarios">👥 Usuários</a></li>
       <li class="apenas-admin"><a href="#configuracoes" class="nav-item" data-tela="configuracoes">⚙️ Configurações</a></li>
     </ul>
@@ -113,7 +115,16 @@
       </div>
       <div id="aviso-caixa-aberto" class="aviso-card verde oculto">
         <span>✅ Caixa aberto desde <strong id="dash-caixa-hora"></strong></span>
-        <button class="btn-link" id="btn-ir-pdv">Ir para PDV →</button>
+        <div class="aviso-caixa-acoes">
+          <button class="btn-link" id="btn-ir-pdv">Ir para PDV →</button>
+          <button class="btn-link apenas-admin-gerente" id="btn-abrir-mov-caixa">💰 Sangria / Suprimento</button>
+        </div>
+      </div>
+      <div id="dash-kpis" class="dash-kpis-row oculto apenas-admin-gerente">
+        <div class="kpi-item"><span class="kpi-label">Ticket médio</span><span class="kpi-val" id="dash-ticket-medio">—</span></div>
+        <div class="kpi-item"><span class="kpi-label">💵 Dinheiro</span><span class="kpi-val" id="dash-kpi-dinheiro">—</span></div>
+        <div class="kpi-item"><span class="kpi-label">💳 Cartão</span><span class="kpi-val" id="dash-kpi-cartao">—</span></div>
+        <div class="kpi-item"><span class="kpi-label">📱 Pix</span><span class="kpi-val" id="dash-kpi-pix">—</span></div>
       </div>
 
       <div class="tiles-grid">
@@ -131,6 +142,16 @@
           <div class="tile-ico">📊</div>
           <div class="tile-nome">Relatórios</div>
           <div class="tile-sub" id="dash-vendas-hoje">R$ 0,00 hoje</div>
+        </div>
+        <div class="tile roxo apenas-estoque-acima" data-nav="recebimento">
+          <div class="tile-ico">📥</div>
+          <div class="tile-nome">Recebimento</div>
+          <div class="tile-desc">Entrada de mercadoria</div>
+        </div>
+        <div class="tile amarelo apenas-estoque-acima" data-nav="rodizio">
+          <div class="tile-ico">🔄</div>
+          <div class="tile-nome">Rodízio</div>
+          <div class="tile-sub" id="dash-rodizio-sub">Verificar lotes</div>
         </div>
         <div class="tile cinza apenas-admin" data-nav="usuarios">
           <div class="tile-ico">👥</div>
@@ -256,6 +277,12 @@
           <h3>Mais vendidos</h3>
           <div id="rel-top-lista"></div>
         </div>
+        <div class="rel-vendas-lista apenas-admin-gerente">
+          <h3>Vendas do período</h3>
+          <div id="rel-vendas-lista" class="vendas-lista">
+            <div class="carregando">Carregando vendas...</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -306,6 +333,28 @@
         </div>
         <button id="btn-salvar-config" class="btn-primario btn-bloco">Salvar configurações</button>
         <p id="cfg-msg" class="msg-sucesso oculto">Configurações salvas!</p>
+      </div>
+    </div>
+
+    <!-- ======= RECEBIMENTO ======= -->
+    <div id="tela-recebimento" class="tela-conteudo oculta">
+      <div class="page-header">
+        <h2>📥 Recebimento</h2>
+        <button id="btn-novo-recebimento" class="btn-primario btn-sm apenas-estoque-acima">+ Novo recebimento</button>
+      </div>
+      <div id="recebimento-lista" class="tabela-container">
+        <div class="carregando">Carregando recebimentos...</div>
+      </div>
+    </div>
+
+    <!-- ======= RODÍZIO ======= -->
+    <div id="tela-rodizio" class="tela-conteudo oculta">
+      <div class="page-header">
+        <h2>🔄 Rodízio de Estoque</h2>
+        <small class="subtitulo" id="rodizio-subtitulo"></small>
+      </div>
+      <div id="rodizio-lista" class="tabela-container">
+        <div class="carregando">Carregando...</div>
       </div>
     </div>
 
@@ -532,6 +581,50 @@
   </div>
 </div>
 
+<!-- Modal: Novo Recebimento -->
+<div id="modal-recebimento" class="modal-overlay oculto">
+  <div class="modal modal-largo">
+    <div class="modal-header">
+      <h3>📥 Registrar Recebimento</h3>
+      <button class="btn-fechar-modal" data-modal="modal-recebimento">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campos-inline">
+        <div class="campo">
+          <label>Fornecedor</label>
+          <input type="text" id="rec-fornecedor" placeholder="Nome do fornecedor">
+        </div>
+        <div class="campo">
+          <label>Nota Fiscal</label>
+          <input type="text" id="rec-nf" placeholder="Nº da NF (opcional)" inputmode="numeric">
+        </div>
+      </div>
+      <div class="rec-itens-header">
+        <strong>Itens recebidos</strong>
+        <button id="btn-rec-add-item" class="btn-link">+ Adicionar item</button>
+      </div>
+      <div id="rec-itens-lista" class="rec-itens-lista">
+        <!-- linhas dinâmicas -->
+      </div>
+      <div id="rec-erro" class="erro-inline oculto"></div>
+      <button id="btn-salvar-recebimento" class="btn-primario btn-bloco" style="margin-top:12px">✅ Registrar recebimento</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Lotes do Produto -->
+<div id="modal-lotes" class="modal-overlay oculto">
+  <div class="modal modal-largo">
+    <div class="modal-header">
+      <h3 id="modal-lotes-titulo">Lotes — Produto</h3>
+      <button class="btn-fechar-modal" data-modal="modal-lotes">✕</button>
+    </div>
+    <div class="modal-corpo" id="modal-lotes-corpo">
+      <div class="carregando">Carregando lotes...</div>
+    </div>
+  </div>
+</div>
+
 <!-- Toast de feedback -->
 <div id="toast" class="toast oculto"></div>
 
@@ -550,6 +643,55 @@
     <div class="modal-footer" style="display:flex;gap:8px" id="fech-footer">
       <button class="btn-secundario" id="btn-fech-adiar" style="flex:1">Adiar</button>
       <button class="btn-primario" id="btn-fech-gerar" style="flex:2">📋 Gerar e salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Sangria / Suprimento -->
+<div id="modal-mov-caixa" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>💰 Movimentação de Caixa</h3>
+      <button class="btn-fechar-modal" data-modal="modal-mov-caixa">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campo">
+        <label>Tipo</label>
+        <div class="btn-grupo">
+          <button class="btn-toggle ativo" id="mov-tipo-sangria" data-tipo="sangria">↓ Sangria</button>
+          <button class="btn-toggle" id="mov-tipo-suprimento" data-tipo="suprimento">↑ Suprimento</button>
+        </div>
+      </div>
+      <div class="campo">
+        <label>Valor *</label>
+        <input type="number" id="mov-valor" inputmode="decimal" step="0.01" min="0.01" placeholder="0,00">
+      </div>
+      <div class="campo">
+        <label>Motivo *</label>
+        <input type="text" id="mov-motivo" placeholder="Ex: Troco para caixa, pagamento fornecedor...">
+      </div>
+      <div id="mov-erro" class="erro-inline oculto"></div>
+      <button id="btn-confirmar-mov-caixa" class="btn-primario btn-bloco">Registrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Cancelar Venda -->
+<div id="modal-cancelar-venda" class="modal-overlay oculto">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>🚫 Cancelar Venda</h3>
+      <button class="btn-fechar-modal" data-modal="modal-cancelar-venda">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <input type="hidden" id="cancelar-venda-id">
+      <p class="modal-desc" id="cancelar-venda-desc">Informe o motivo do cancelamento.</p>
+      <div class="campo">
+        <label>Motivo *</label>
+        <input type="text" id="cancelar-motivo" placeholder="Ex: Erro no preço, desistência do cliente...">
+      </div>
+      <div id="cancelar-erro" class="erro-inline oculto"></div>
+      <button id="btn-confirmar-cancelar-venda" class="btn-critico btn-bloco">Cancelar venda</button>
     </div>
   </div>
 </div>

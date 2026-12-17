@@ -198,10 +198,12 @@ input, select, textarea { font: inherit; color: var(--texto); }
   border-top: 4px solid transparent;
 }
 .tile:hover { transform: translateY(-2px); box-shadow: var(--sombra2); }
-.tile.verde { border-color: var(--verde); }
-.tile.azul  { border-color: var(--azul); }
+.tile.verde   { border-color: var(--verde); }
+.tile.azul    { border-color: var(--azul); }
 .tile.laranja { border-color: var(--laranja); }
-.tile.cinza { border-color: var(--cinza); }
+.tile.cinza   { border-color: var(--cinza); }
+.tile.roxo    { border-color: #7c3aed; }
+.tile.amarelo { border-color: var(--amarelo); }
 .tile-ico { font-size: 32px; margin-bottom: 8px; }
 .tile-nome { font-size: 14px; font-weight: 700; }
 .tile-sub, .tile-desc { font-size: 12px; color: var(--texto2); margin-top: 4px; }
@@ -642,13 +644,54 @@ tbody td { padding: 10px 12px; font-size: 14px; }
 /* ───────── PERFIS OCULTOS ───────── */
 .apenas-admin { display: none; }
 .apenas-admin-gerente { display: none; }
+.apenas-estoque-acima { display: none; }
 body.perfil-admin .apenas-admin { display: initial; }
 body.perfil-admin .apenas-admin-gerente { display: initial; }
+body.perfil-admin .apenas-estoque-acima { display: initial; }
 body.perfil-gerente .apenas-admin-gerente { display: initial; }
+body.perfil-gerente .apenas-estoque-acima { display: initial; }
+body.perfil-repositor .apenas-estoque-acima { display: initial; }
 
 /* ───────── TOGGLE TEMA ───────── */
 .toggle-tema { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .toggle-tema input { accent-color: var(--verde); width: 16px; height: 16px; }
+
+/* ───────── RECEBIMENTO ───────── */
+.modal-largo { max-width: 720px; width: 96%; }
+.rec-itens-header { display: flex; justify-content: space-between; align-items: center;
+  margin: 12px 0 8px; font-size: 14px; }
+.rec-itens-lista { display: flex; flex-direction: column; gap: 8px; }
+.rec-item-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto;
+  gap: 6px; align-items: center; }
+.rec-item-row input { font-size: 13px; padding: 6px 8px; }
+.rec-busca-wrapper { position: relative; }
+.rec-sugestoes { position: absolute; z-index: 200; left: 0; right: 0; top: 100%; }
+.rec-itens-detalhe { background: var(--fundo); font-size: 12px; color: var(--texto2); padding: 6px 16px; }
+.rec-itens-detalhe ul { margin: 0; padding-left: 16px; }
+.rec-itens-detalhe li { margin: 2px 0; }
+@media (max-width: 600px) {
+  .rec-item-row { grid-template-columns: 1fr 1fr; }
+  .rec-item-row input:first-child { grid-column: 1 / -1; }
+}
+
+/* ───────── LOTES ───────── */
+.tag-proximo { background: var(--verde); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 10px; }
+.lote-proximo { background: rgba(22,163,74,.06); }
+table .lote-proximo td { font-weight: 600; }
+
+/* ───────── RODÍZIO ───────── */
+.rodizio-card { border: 1px solid var(--borda); border-radius: var(--raio); margin-bottom: 12px;
+  overflow: hidden; background: var(--fundo2); }
+.rodizio-card-header { padding: 10px 14px; font-size: 14px; display: flex; align-items: center;
+  flex-wrap: wrap; gap: 6px; }
+.rodizio-urgente .rodizio-card-header  { background: var(--vermelho-bg); border-bottom: 1px solid var(--vermelho); }
+.rodizio-atencao .rodizio-card-header  { background: var(--amarelo-bg); border-bottom: 1px solid var(--amarelo); }
+.rodizio-normal .rodizio-card-header   { background: var(--fundo); border-bottom: 1px solid var(--borda); }
+.rodizio-lotes { padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+.rodizio-lote { display: flex; gap: 10px; align-items: center; font-size: 13px;
+  padding: 4px 8px; border-radius: 6px; flex-wrap: wrap; }
+.rodizio-lote.lote-proximo { background: rgba(22,163,74,.08); font-weight: 600; }
+.lote-dias { margin-left: auto; color: var(--texto2); font-size: 12px; white-space: nowrap; }
 
 /* ───────── RESPONSIVO DESKTOP ───────── */
 @media (min-width: 1024px) {
@@ -660,3 +703,47 @@ body.perfil-gerente .apenas-admin-gerente { display: initial; }
   #btn-menu { display: none; }
   .sidebar-overlay { display: none !important; }
 }
+
+/* ───────── DASHBOARD KPIs ───────── */
+.aviso-caixa-acoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.dash-kpis-row { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 16px; background: var(--fundo2);
+  border-top: 1px solid var(--borda); }
+.kpi-item { display: flex; flex-direction: column; gap: 2px; min-width: 90px; }
+.kpi-label { font-size: 11px; color: var(--texto2); }
+.kpi-val { font-size: 15px; font-weight: 700; color: var(--texto1); }
+
+/* ───────── MOVIMENTAÇÃO DE CAIXA ───────── */
+.btn-grupo { display: flex; gap: 8px; }
+.btn-toggle { flex: 1; padding: 8px; border: 1.5px solid var(--borda); border-radius: var(--raio);
+  background: var(--fundo2); color: var(--texto2); cursor: pointer; font-size: 14px; transition: all .15s; }
+.btn-toggle.ativo { border-color: var(--azul); background: var(--azul); color: #fff; font-weight: 600; }
+.mov-caixa-lista { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.mov-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  border-radius: var(--raio); background: var(--fundo2); font-size: 13px; }
+.mov-item .mov-tipo { font-weight: 700; min-width: 80px; }
+.mov-item .mov-tipo.sangria { color: var(--vermelho); }
+.mov-item .mov-tipo.suprimento { color: var(--verde); }
+.mov-item .mov-valor { font-weight: 600; margin-left: auto; }
+.mov-item .mov-hora { color: var(--texto2); font-size: 11px; }
+
+/* ───────── LISTA DE VENDAS (RELATÓRIO) ───────── */
+.rel-vendas-lista { margin-top: 20px; }
+.rel-vendas-lista h3 { margin-bottom: 10px; font-size: 15px; }
+.vendas-lista { display: flex; flex-direction: column; gap: 6px; }
+.venda-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--borda); border-radius: var(--raio); background: var(--fundo2);
+  font-size: 13px; flex-wrap: wrap; }
+.venda-item.cancelada { opacity: .5; text-decoration: line-through; }
+.venda-item .venda-hora { color: var(--texto2); font-size: 11px; min-width: 50px; }
+.venda-item .venda-total { font-weight: 700; margin-left: auto; }
+.venda-item .venda-forma { color: var(--texto2); font-size: 11px; }
+.venda-item .btn-cancelar-venda { margin-left: 8px; background: none; border: none;
+  color: var(--vermelho); cursor: pointer; font-size: 12px; padding: 2px 6px;
+  border-radius: 4px; white-space: nowrap; }
+.venda-item .btn-cancelar-venda:hover { background: var(--vermelho-bg); }
+
+/* ───────── BOTÃO CRÍTICO ───────── */
+.btn-critico { background: var(--vermelho); color: #fff; border: none; border-radius: var(--raio);
+  padding: 10px 18px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.btn-critico:hover { filter: brightness(.9); }
+.btn-critico.btn-bloco { width: 100%; margin-top: 12px; }
