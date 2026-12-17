@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.5 — 2026-12-17
+// Versão 2.6 — 2026-12-17
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.5', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.6', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── Rotas admin (token especial, sem cliente específico) ──
@@ -162,7 +162,7 @@ function _verificarRateLimit(token) {
   if (!dados) return;
   var obj = JSON.parse(dados);
   if (obj.falhas >= _RL_MAX_FALHAS) {
-    throw new Error('Muitas tentativas com este token. Tente novamente em 10 minutos.');
+    throw new Error('Token inválido.');  // mensagem genérica — não revela rate limiting ao atacante
   }
 }
 

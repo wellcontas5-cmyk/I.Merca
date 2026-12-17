@@ -7,9 +7,13 @@ Gera src/app.min.js a partir de src/app.js:
   3. Renomeia variáveis internas (ofuscação básica)
   4. Atualiza index.html para usar app.min.js
 
-Uso: python3 scripts/build.py
+Uso:
+  python3 scripts/build.py          # produção — index.html → app.min.js
+  python3 scripts/build.py --dev    # desenvolvimento — index.html → app.js (reverte)
 """
-import re, os, random, string
+import re, os, random, string, sys
+
+DEV_MODE = '--dev' in sys.argv
 
 SRC   = os.path.join(os.path.dirname(__file__), '..', 'src', 'app.js')
 DEST  = os.path.join(os.path.dirname(__file__), '..', 'src', 'app.min.js')
@@ -89,19 +93,29 @@ reducao = 100 * (1 - final_size / original_size)
 print(f'✅ app.min.js gerado  {original_size:,} → {final_size:,} bytes  ({reducao:.0f}% menor)')
 print(f'   {len(remap)} variáveis internas renomeadas')
 
-# ── 9. Atualizar index.html para apontar para app.min.js ──────
+# ── 9. Atualizar index.html ───────────────────────────────────
 with open(HTML, 'r', encoding='utf-8') as f:
     html = f.read()
 
-html_novo = html.replace('<script src="app.js"></script>',
-                         '<script src="app.min.js"></script>')
+if DEV_MODE:
+    html_novo = html.replace('<script src="app.min.js"></script>',
+                             '<script src="app.js"></script>')
+    label_de, label_para = 'app.min.js', 'app.js'
+else:
+    html_novo = html.replace('<script src="app.js"></script>',
+                             '<script src="app.min.js"></script>')
+    label_de, label_para = 'app.js', 'app.min.js'
 
 if html_novo != html:
     with open(HTML, 'w', encoding='utf-8') as f:
         f.write(html_novo)
-    print('   index.html atualizado → app.min.js')
+    print(f'   index.html atualizado: {label_de} → {label_para}')
 else:
-    print('   index.html já aponta para app.min.js')
+    print(f'   index.html já aponta para {label_para}')
 
-print('\nPara reverter para desenvolvimento:')
-print('  Edite index.html e troque app.min.js → app.js')
+if DEV_MODE:
+    print('\nModo dev ativo — edite app.js e recarregue o navegador.')
+    print('Para publicar: python3 scripts/build.py')
+else:
+    print('\nPara desenvolvimento local:')
+    print('  python3 scripts/build.py --dev')
