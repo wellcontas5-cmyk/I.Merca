@@ -1,5 +1,5 @@
 I.Merca — Plano de trabalho
-Atualizado: 2026-12-17 (Fase 3: sangria/suprimento, cancelar venda, KPIs, perda, Curva ABC)
+Atualizado: 2026-12-17 (GitHub Pages ativado — repo público, branch main)
 =======================================================
 
 FEITO
@@ -338,10 +338,13 @@ PENDENTE — antes de ir ao ar com clientes reais
 [x] Gerar ADMIN_TOKEN e adicionar nas Script Properties — 2026-12-17
 [x] Implantar GAS (Web app, executar como: Eu, acesso: Qualquer pessoa) — v2.4 confirmado 2026-12-17
 [x] Rodar inicializarMaster() no console do GAS — 2026-12-17 (confirmado pelo usuário)
-[ ] Ativar GitHub Pages no repo — NÃO ATIVO (API retornou 404 em 2026-12-17)
-      Settings > Pages > Branch main > / → URL: https://wellcontas5-cmyk.github.io/I.Merca/src/
-      Sem isso o app só roda localmente (file://) — clientes não conseguem acessar pela URL pública
-[ ] Publicar GAS v2.6 (backend.gs atual com perda + Curva ABC — ainda não colado)
+[x] Ativar GitHub Pages no repo — 2026-12-17
+      Repo tornado público + Pages ativado (branch main, pasta /) via Settings > Pages
+      URL do app: https://wellcontas5-cmyk.github.io/I.Merca/src/
+      URL do admin: https://wellcontas5-cmyk.github.io/I.Merca/admin/
+[x] Publicar GAS v2.6 — pingado ✅ 2026-12-17
+      {"ok":true,"versao":"2.6","ts":"2026-12-17T16:12:23.548Z"}
+      Inclui: registrarPerda, getCurvaABC, rate limiting anti brute-force, obfuscação app.min.js
 [ ] Testar fluxo completo: cadastrar cliente → configurar app → login → PDV → venda → relatório
 [ ] Testar fluxo offline: desligar internet → fazer venda → fechar dia → reconectar → verificar Drive
 [ ] Revisar preços dos planos (R$89/159/249) — ajustar se necessário

@@ -1,0 +1,7 @@
+# Arquivos com credenciais ou dados sensíveis — nunca subir ao GitHub (repo público)
+acessos_testes
+acessos_testes.*
+*_credenciais*
+*_token*
+*.env
+drive_upload/
