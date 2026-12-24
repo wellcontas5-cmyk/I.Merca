@@ -2987,8 +2987,8 @@ function rifaAdminReiniciarCampanha(p) {
     _rifaSetConfigValor('vencedor_video_descricao', '');
     _rifaSetConfigValor('vencedor_mensagem_extra', '');
     // valor_numero, tempo_reserva_minutos, sorteio_percentual_gatilho, sorteio_metodo,
-    // admin_email e contato_whatsapp ficam como estavam — são operacionais, não
-    // mudam de campanha pra campanha; o admin edita de novo se quiser.
+    // admin_email, contato_nome e contato_whatsapp ficam como estavam — são
+    // operacionais, não mudam de campanha pra campanha; o admin edita de novo se quiser.
 
     // tira a rifa do ar e apaga a versão publicada da campanha anterior —
     // sem isso, o link continuaria mostrando o Pix/produto/história de quem
