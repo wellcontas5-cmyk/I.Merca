@@ -2453,6 +2453,12 @@ function rifaAdminConfirmarPagamento(p) {
 function rifaAdminReverterConfirmacao(p) {
   var numero = Number(p.numero);
   if (!numero) return { ok: false, erro: 'Número inválido.' };
+  // desfaz uma venda já confirmada — mesmo exigindo PIN que cancelar/recusar,
+  // já que o comprovante continua lá (não se perde nada) mas a venda deixa
+  // de contar, o que também afeta estatística e elegibilidade pro sorteio
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Essa ação desfaz uma venda já confirmada — digite seu PIN atual pra confirmar.' };
+  }
   var aba = _rifaAbaNumeros();
   var linha = _rifaLinhaDoNumero(numero);
   var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
@@ -2466,16 +2472,17 @@ function rifaAdminReverterConfirmacao(p) {
 function rifaAdminCancelarReserva(p) {
   var numero = Number(p.numero);
   if (!numero) return { ok: false, erro: 'Número inválido.' };
+  // cancelar/recusar qualquer reserva (pendente ou já vendida) exige o PIN
+  // do admin, igual "Reiniciar campanha" — mesmo uma reserva pendente ainda
+  // sem custo pro comprador pode já ter nome/telefone/comprovante reais de
+  // alguém, então o cancelamento não pode acontecer com só um clique errado.
+  // Checado antes de tocar na planilha — igual rifaAdminReverterConfirmacao —
+  // pra não gastar uma leitura/escrita de Sheets num PIN errado.
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra confirmar o cancelamento.' };
+  }
   var aba = _rifaAbaNumeros();
   var linha = _rifaLinhaDoNumero(numero);
-  var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
-  // cancelar uma reserva pendente é reversível sem custo (o número nunca
-  // chegou a ser vendido). Cancelar um número JÁ VENDIDO desfaz um pagamento
-  // que já tinha sido confirmado — exige reconfirmar o PIN do admin, igual
-  // "Reiniciar campanha", pra não acontecer sem querer com um clique errado.
-  if (status === 'vendido' && !_rifaPinConfere(p.pin)) {
-    return { ok: false, erro: 'PIN incorreto. Essa ação cancela uma venda já confirmada — digite seu PIN atual pra confirmar.' };
-  }
   aba.getRange(linha, RIFA_COL_STATUS).setValue('disponivel');
   aba.getRange(linha, RIFA_COL_NOME).setValue('');
   aba.getRange(linha, RIFA_COL_TELEFONE).setValue('');
