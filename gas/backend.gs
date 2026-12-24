@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.7 — 2026-12-17
+// Versão 2.8 — 2026-12-24
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.7', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.8', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
