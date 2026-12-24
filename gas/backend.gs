@@ -2812,7 +2812,7 @@ var RIFA_CHAVES_CONTEUDO = [
   'titulo_rifa', 'subtitulo_rifa', 'pix_chave', 'pix_nome', 'valor_numero',
   'tempo_reserva_minutos', 'produto_titulo', 'produto_descricao', 'produto_foto_url',
   'sorteio_data_hora', 'sorteio_percentual_gatilho', 'sorteio_metodo',
-  'admin_email', 'contato_whatsapp', 'sogro_nome', 'sogro_foto_url', 'sogro_historia'
+  'admin_email', 'contato_nome', 'contato_whatsapp', 'sogro_nome', 'sogro_foto_url', 'sogro_historia'
 ];
 
 // Atualiza em lote qualquer subconjunto das chaves de conteúdo da campanha —
