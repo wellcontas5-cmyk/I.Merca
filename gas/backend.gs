@@ -50,10 +50,36 @@ function _rotear(p) {
     if (acao === 'ping')           return { ok: true, versao: '2.7', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
+    // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
+    if (acao === 'rifaGetConfig')        return rifaGetConfig();
+    if (acao === 'rifaGetGrade')         return rifaGetGrade();
+    if (acao === 'rifaReservar')         return rifaReservar(p);
+    if (acao === 'rifaCancelarReservaPropria') return rifaCancelarReservaPropria(p);
+    if (acao === 'rifaEnviarComprovante') return rifaEnviarComprovante(p);
+    if (acao === 'rifaVerificarPin')      return rifaVerificarPin(p);
+    if (acao === 'rifaTrocarPin')         return rifaTrocarPin(p);
+
     // ── Rotas admin (token especial, sem cliente específico) ──
     if (p.adminToken) {
       if (p.adminToken !== ADMIN_TOKEN) return { ok: false, erro: 'Token admin inválido.' };
       switch (acao) {
+        case 'rifaAdminListarReservas':     return rifaAdminListarReservas();
+        case 'rifaAdminConfirmarPagamento': return rifaAdminConfirmarPagamento(p);
+        case 'rifaAdminCancelarReserva':    return rifaAdminCancelarReserva(p);
+        case 'rifaAdminListarVendidos':     return rifaAdminListarVendidos();
+        case 'rifaAdminAdicionarBloco':     return rifaAdminAdicionarBloco(p);
+        case 'rifaAdminReverterConfirmacao': return rifaAdminReverterConfirmacao(p);
+        case 'rifaAdminDefinirVencedor':    return rifaAdminDefinirVencedor(p);
+        case 'rifaAdminDefinirMensagemVencedor': return rifaAdminDefinirMensagemVencedor(p);
+        case 'rifaAdminDefinirVideoSorteio': return rifaAdminDefinirVideoSorteio(p);
+        case 'rifaAdminSubirVideoSorteio':  return rifaAdminSubirVideoSorteio(p);
+        case 'rifaAdminRegistrarSorteio':   return rifaAdminRegistrarSorteio(p);
+        case 'rifaAdminAtualizarConfig':    return rifaAdminAtualizarConfig(p);
+        case 'rifaAdminReiniciarCampanha':  return rifaAdminReiniciarCampanha(p);
+        case 'rifaAdminApagarTudoDeVez':   return rifaAdminApagarTudoDeVez(p);
+        case 'rifaAdminListarCampanhasArquivadas': return rifaAdminListarCampanhasArquivadas();
+        case 'rifaAdminApagarCampanhaArquivada': return rifaAdminApagarCampanhaArquivada(p);
+        case 'rifaAdminGetConfig':          return rifaGetConfig();
         case 'adminCadastrarCliente': return adminCadastrarCliente(p);
         case 'adminListarClientes':  return adminListarClientes();
         case 'adminAtualizarCliente':return adminAtualizarCliente(p);
@@ -1961,3 +1987,1193 @@ function _verificarPerfil(p, perfisPermitidos) {
   if (!p.perfil) throw new Error('Perfil não informado.');
   if (perfisPermitidos.indexOf(p.perfil) < 0) throw new Error('Sem permissão. Perfil: ' + p.perfil);
 }
+
+// ═══════════════════════════════════════════════════════════════
+// RIFA SOLIDÁRIA — BLOCO TEMPORÁRIO
+// Adicionado em 2026-12-24 pra reaproveitar esta mesma implantação GAS e
+// a mesma conta Drive do I.Merca, só pelo tempo da rifa. Usa uma planilha
+// PRÓPRIA (RIFA_SHEET_ID), separada da master do I.Merca — não toca nos
+// dados de nenhum cliente. Quando a rifa acabar, apagar:
+//   1. Este bloco inteiro (da linha "RIFA SOLIDÁRIA" até o fim do arquivo)
+//   2. As 4 chamadas "rifaX" e os 4 "case rifaAdminX" lá no _rotear
+//   3. A propriedade de script RIFA_SHEET_ID
+//   4. A planilha da rifa e a pasta "Rifa Solidária — Comprovantes" no Drive
+// ═══════════════════════════════════════════════════════════════
+
+var RIFA_SHEET_ID = _props['RIFA_SHEET_ID'] || '';
+// PIN de acesso ao painel admin, separado do ADMIN_TOKEN.
+// RIFA_ADMIN_PIN        → PIN inicial em texto puro, só pra configurar uma vez (bootstrap).
+// RIFA_ADMIN_PIN_HASH   → depois que o usuário troca o PIN pela 1ª vez, só isso existe
+//                         (hash SHA-256 — o PIN de verdade não fica salvo em lugar nenhum).
+// Enquanto só o hash existir, o bootstrap em texto puro é ignorado mesmo que ainda esteja
+// configurado por engano — o hash sempre tem prioridade.
+var RIFA_ADMIN_PIN      = _props['RIFA_ADMIN_PIN'] || '';
+var RIFA_ADMIN_PIN_HASH = _props['RIFA_ADMIN_PIN_HASH'] || '';
+var RIFA_PASTA_COMPROVANTES = 'Rifa Solidária — Comprovantes';
+
+function _rifaHashPin(pin) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(pin));
+  return bytes.map(function (b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+}
+
+var RIFA_COL_NUMERO = 1, RIFA_COL_STATUS = 2, RIFA_COL_NOME = 3, RIFA_COL_TELEFONE = 4,
+    RIFA_COL_COMPROVANTE_URL = 5, RIFA_COL_TS_RESERVA = 6, RIFA_COL_TS_COMPROVANTE = 7,
+    RIFA_COL_TS_CONFIRMACAO = 8, RIFA_COL_EH_WHATSAPP = 9,
+    // coluna 10, adicionada depois (migração aditiva) — código aleatório gerado
+    // na reserva, guardado só no navegador de quem reservou; rifaCancelarReservaPropria
+    // exige esse código bater, pra quem só SABE o número (público, visível pra
+    // qualquer um na grade) não conseguir cancelar a reserva de outra pessoa.
+    RIFA_COL_CODIGO_RESERVA = 10;
+
+function _rifaSs()        { return SpreadsheetApp.openById(RIFA_SHEET_ID); }
+
+// Registro de campanhas já arquivadas (uma linha por "Reiniciar campanha" —
+// nunca pela campanha atual, que ainda está em uso). É o que liga a aba
+// "Numeros_arquivo_<data>" (dados de venda daquela campanha) à subpasta do
+// Drive "Campanha N — <data>" (comprovantes e backups daquela campanha) —
+// sem esse vínculo não dá pra apagar uma campanha arquivada específica sem
+// arriscar apagar a pasta errada. Criada sob demanda, não existe em
+// planilhas antigas até a primeira vez que alguém reiniciar uma campanha
+// depois desta versão.
+function _rifaAbaHistorico() {
+  var ss = _rifaSs();
+  var aba = ss.getSheetByName('Campanhas_Historico');
+  if (!aba) {
+    aba = ss.insertSheet('Campanhas_Historico');
+    aba.appendRow(['numeroCampanha', 'nomePasta', 'nomeAbaArquivo', 'dataArquivamento']);
+  }
+  return aba;
+}
+function _rifaAbaNumeros(){ return _rifaSs().getSheetByName('Numeros'); }
+function _rifaAbaConfig() { return _rifaSs().getSheetByName('Config'); }
+function _rifaLinhaDoNumero(numero) { return numero + 1; } // linha 1 = cabeçalho
+
+function rifaGetConfig() {
+  var aba = _rifaAbaConfig();
+  var dados = aba.getDataRange().getValues();
+  var cfg = {};
+  for (var i = 1; i < dados.length; i++) {
+    var chave = dados[i][0];
+    if (chave) cfg[chave] = dados[i][1];
+  }
+  cfg.ok = true;
+  return cfg;
+}
+
+// Grade pública — mostra o nome de quem reservou (pra identificar de quem é
+// cada número), mas NUNCA telefone nem link do comprovante. Esses dois só
+// saem pelas rotas admin (rifaAdminListarReservas/rifaAdminListarVendidos),
+// que exigem adminToken.
+function rifaGetGrade() {
+  var aba = _rifaAbaNumeros();
+  var dados = aba.getDataRange().getValues();
+  // prazo de reserva (minutos) só pra calcular expiraEm abaixo — não expõe o
+  // horário exato em que a pessoa reservou (isso continua privado, só no
+  // localStorage de quem fez a reserva), só quando a trava deste número
+  // específico vai acabar, pra qualquer visitante decidir se vale esperar
+  var cfg = rifaGetConfig();
+  var prazoMs = (Number(cfg.tempo_reserva_minutos) || 30) * 60 * 1000;
+  var grade = [];
+  for (var i = 1; i < dados.length; i++) {
+    var item = {
+      numero: dados[i][RIFA_COL_NUMERO - 1],
+      status: dados[i][RIFA_COL_STATUS - 1],
+      nome: dados[i][RIFA_COL_NOME - 1] || ''
+    };
+    if (item.status === 'reservado') {
+      var tsReserva = dados[i][RIFA_COL_TS_RESERVA - 1];
+      if (tsReserva) item.expiraEm = new Date(tsReserva).getTime() + prazoMs;
+    }
+    grade.push(item);
+  }
+  return { ok: true, grade: grade };
+}
+
+// PIN de acesso ao painel admin — camada extra antes do token, pro caso do
+// link do admin cair em outra mão. Com rate limit: 5 erros em 10 min bloqueia.
+// Se já existe hash (RIFA_ADMIN_PIN_HASH), só ele vale. Senão, usa o PIN de
+// bootstrap em texto puro (RIFA_ADMIN_PIN) e avisa o front que precisa trocar.
+function rifaVerificarPin(p) {
+  var cache = CacheService.getScriptCache();
+  var chave = 'rifa_pin_falhas';
+  var dados = cache.get(chave);
+  var obj = dados ? JSON.parse(dados) : { falhas: 0 };
+
+  if (obj.falhas >= 5) return { ok: false, erro: 'Muitas tentativas erradas. Aguarde 10 minutos e tente de novo.' };
+
+  if (RIFA_ADMIN_PIN_HASH) {
+    if (_rifaHashPin(p.pin) !== RIFA_ADMIN_PIN_HASH) {
+      obj.falhas = (obj.falhas || 0) + 1;
+      cache.put(chave, JSON.stringify(obj), 600);
+      return { ok: false, erro: 'PIN incorreto.' };
+    }
+    cache.remove(chave);
+    return { ok: true, precisaTrocarPin: false };
+  }
+
+  if (!RIFA_ADMIN_PIN) return { ok: false, erro: 'PIN não configurado no servidor.' };
+  if (String(p.pin || '') !== String(RIFA_ADMIN_PIN)) {
+    obj.falhas = (obj.falhas || 0) + 1;
+    cache.put(chave, JSON.stringify(obj), 600);
+    return { ok: false, erro: 'PIN incorreto.' };
+  }
+  cache.remove(chave);
+  return { ok: true, precisaTrocarPin: true };
+}
+
+// Troca o PIN — exige o PIN atual certo (hash ou bootstrap, o que estiver
+// valendo no momento) e grava só o HASH do novo nas Script Properties. A
+// partir daqui o PIN de bootstrap em texto puro nunca mais é usado (mesmo
+// que ninguém apague a property manualmente, o hash tem prioridade).
+function rifaTrocarPin(p) {
+  var pinAtual = String(p.pinAtual || '');
+  var pinNovo = String(p.pinNovo || '');
+
+  if (!/^[0-9]{4,8}$/.test(pinNovo)) {
+    return { ok: false, erro: 'O novo PIN precisa ter entre 4 e 8 números.' };
+  }
+
+  if (!_rifaPinConfere(pinAtual)) return { ok: false, erro: 'PIN atual incorreto.' };
+
+  PropertiesService.getScriptProperties().setProperty('RIFA_ADMIN_PIN_HASH', _rifaHashPin(pinNovo));
+  return { ok: true };
+}
+
+// Confere um PIN contra o que estiver valendo agora (hash tem prioridade
+// sobre o bootstrap em texto puro) — usado em rifaTrocarPin e em qualquer
+// ação que exija reconfirmar o PIN (ex.: reiniciar a campanha inteira).
+function _rifaPinConfere(pin) {
+  if (RIFA_ADMIN_PIN_HASH) return _rifaHashPin(pin) === RIFA_ADMIN_PIN_HASH;
+  return !!RIFA_ADMIN_PIN && String(pin) === String(RIFA_ADMIN_PIN);
+}
+
+function rifaReservar(p) {
+  var numeros = p.numeros;
+  var nome = (p.nome || '').toString().trim();
+  var telefone = (p.telefone || '').toString().trim();
+  var ehWhatsapp = !!p.ehWhatsapp;
+  if (!numeros || !numeros.length) return { ok: false, erro: 'Nenhum número selecionado.' };
+  if (rifaGetConfig().vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
+
+  var resultado;
+  try {
+    var aba = _rifaAbaNumeros();
+    var ocupados = [];
+    for (var i = 0; i < numeros.length; i++) {
+      var linha = _rifaLinhaDoNumero(numeros[i]);
+      var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+      if (status !== 'disponivel') ocupados.push(numeros[i]);
+    }
+    if (ocupados.length) {
+      return { ok: false, erro: 'Número(s) ' + ocupados.join(', ') + ' já reservado(s) por outra pessoa. Atualize a página.', ocupados: ocupados };
+    }
+    var agora = new Date();
+    // um código só pra esse lote inteiro — todo número reservado junto
+    // nessa chamada compartilha o mesmo código, igual o navegador trata o
+    // lote como uma reserva só (abre o mesmo modal de Pix pra todos)
+    var codigo = Utilities.getUuid();
+    for (var j = 0; j < numeros.length; j++) {
+      var l = _rifaLinhaDoNumero(numeros[j]);
+      aba.getRange(l, RIFA_COL_STATUS).setValue('reservado');
+      aba.getRange(l, RIFA_COL_NOME).setValue(nome);
+      aba.getRange(l, RIFA_COL_TELEFONE).setValue(telefone);
+      aba.getRange(l, RIFA_COL_TS_RESERVA).setValue(agora);
+      aba.getRange(l, RIFA_COL_EH_WHATSAPP).setValue(ehWhatsapp);
+      aba.getRange(l, RIFA_COL_CODIGO_RESERVA).setValue(codigo);
+    }
+    resultado = { ok: true, numeros: numeros, codigo: codigo };
+  } finally {
+    lock.releaseLock();
+  }
+  // backup só roda DEPOIS de soltar o lock — escrever no Drive dentro do
+  // lock seguraria todo mundo tentando reservar ao mesmo tempo esperando
+  // uma chamada de rede que não tem nada a ver com a reserva em si
+  if (resultado.ok) _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+// Cancelamento PÚBLICO (sem token admin, sem PIN) — pra quem reservou um
+// número e mudou de ideia ANTES de mandar o comprovante (ex.: quer outro
+// número). Só funciona em status 'reservado': uma vez que o comprovante foi
+// enviado ('aguardando_confirmacao') ou a venda confirmada ('vendido'), essa
+// rota recusa e a pessoa precisa falar com o admin.
+// Exige `p.codigo` batendo com RIFA_COL_CODIGO_RESERVA: esse código foi
+// gerado em rifaReservar e devolvido só pra quem fez a reserva (o navegador
+// guarda ele localmente) — sem essa trava, qualquer um que soubesse o
+// número de outra pessoa (público, visível na grade) conseguiria cancelar a
+// reserva dela só chamando essa ação sem autenticação nenhuma.
+function rifaCancelarReservaPropria(p) {
+  var numero = Number(p.numero);
+  var codigo = (p.codigo || '').toString().trim();
+  if (!numero) return { ok: false, erro: 'Número inválido.' };
+  if (!codigo) return { ok: false, erro: 'Código de verificação ausente.' };
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
+
+  var resultado;
+  try {
+    var aba = _rifaAbaNumeros();
+    var linha = _rifaLinhaDoNumero(numero);
+    var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+    if (status !== 'reservado') {
+      resultado = { ok: false, erro: 'Esse número não pode mais ser cancelado por aqui — já tem comprovante enviado ou venda confirmada. Fale com quem organiza a rifa.' };
+    } else if (aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).getValue() !== codigo) {
+      resultado = { ok: false, erro: 'Esse número não foi reservado por este navegador — só quem reservou pode cancelar. Fale com quem organiza a rifa se precisar de ajuda.' };
+    } else {
+      aba.getRange(linha, RIFA_COL_STATUS).setValue('disponivel');
+      aba.getRange(linha, RIFA_COL_NOME).setValue('');
+      aba.getRange(linha, RIFA_COL_TELEFONE).setValue('');
+      aba.getRange(linha, RIFA_COL_TS_RESERVA).setValue('');
+      aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
+      aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+      resultado = { ok: true };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  if (resultado.ok) _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+function rifaEnviarComprovante(p) {
+  var numeros = p.numeros;
+  var nome = (p.nome || '').toString().trim();
+  var telefone = (p.telefone || '').toString().trim();
+  // a reserva agora pode acontecer sem nome/telefone/WhatsApp (preenchidos só
+  // na hora de enviar o comprovante) — só sobrescreve ehWhatsapp quando o
+  // campo realmente veio nesta chamada, pra não apagar o valor já salvo na
+  // reserva com um "false" default toda vez que o comprovante for reenviado
+  var temEhWhatsapp = typeof p.ehWhatsapp !== 'undefined';
+  var ehWhatsapp = !!p.ehWhatsapp;
+  var base64 = p.arquivoBase64;
+  var mimeType = p.mimeType || 'image/jpeg';
+  var nomeArquivo = p.nomeArquivo || 'comprovante.jpg';
+  if (!numeros || !numeros.length) return { ok: false, erro: 'Nenhum número informado.' };
+  if (!base64) return { ok: false, erro: 'Comprovante não recebido.' };
+  // o navegador já filtra, mas não confia só nisso — alguém pode chamar a
+  // API direto. Só imagem é aceita (nunca vídeo/áudio/PDF por engano).
+  if (mimeType.indexOf('image/') !== 0) {
+    return { ok: false, erro: 'Só é possível enviar imagem como comprovante (recebido: ' + mimeType + ').' };
+  }
+  if (rifaGetConfig().vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+
+  var resultado;
+  try {
+    var aba = _rifaAbaNumeros();
+    resultado = null;
+    for (var i = 0; i < numeros.length; i++) {
+      var linha = _rifaLinhaDoNumero(numeros[i]);
+      var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+      if (status !== 'reservado' && status !== 'aguardando_confirmacao') {
+        resultado = { ok: false, erro: 'Número ' + numeros[i] + ' não está mais reservado para você. Reserve novamente.' };
+        break;
+      }
+    }
+
+    if (!resultado) {
+      var pasta = _rifaPastaComprovantes();
+      var bytes = Utilities.base64Decode(base64);
+      var blob = Utilities.newBlob(bytes, mimeType, 'num_' + numeros.join('-') + '_' + nomeArquivo);
+      var arquivo = pasta.createFile(blob);
+      var url = arquivo.getUrl();
+
+      var agora = new Date();
+      for (var j = 0; j < numeros.length; j++) {
+        var l = _rifaLinhaDoNumero(numeros[j]);
+        aba.getRange(l, RIFA_COL_STATUS).setValue('aguardando_confirmacao');
+        if (nome) aba.getRange(l, RIFA_COL_NOME).setValue(nome);
+        if (telefone) aba.getRange(l, RIFA_COL_TELEFONE).setValue(telefone);
+        if (temEhWhatsapp) aba.getRange(l, RIFA_COL_EH_WHATSAPP).setValue(ehWhatsapp);
+        aba.getRange(l, RIFA_COL_COMPROVANTE_URL).setValue(url);
+        aba.getRange(l, RIFA_COL_TS_COMPROVANTE).setValue(agora);
+      }
+
+      _rifaAvisarAdminPorEmail(numeros, nome, telefone, url);
+      resultado = { ok: true };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  if (resultado.ok) _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+// Pasta raiz (sempre a mesma) > uma subpasta por campanha, nomeada em
+// Config.campanha_pasta_atual. Assim os comprovantes de campanhas diferentes
+// nunca se misturam — cada "Reiniciar para campanha nova" cria uma subpasta
+// nova e a anterior fica intacta, servindo de histórico.
+function _rifaPastaRaizComprovantes() {
+  var pastas = DriveApp.getFoldersByName(RIFA_PASTA_COMPROVANTES);
+  if (pastas.hasNext()) return pastas.next();
+  return DriveApp.createFolder(RIFA_PASTA_COMPROVANTES);
+}
+
+function _rifaPastaComprovantes() {
+  var raiz = _rifaPastaRaizComprovantes();
+  var nomeCampanha = rifaGetConfig().campanha_pasta_atual || 'Campanha 1';
+  var subpastas = raiz.getFoldersByName(nomeCampanha);
+  if (subpastas.hasNext()) return subpastas.next();
+  return raiz.createFolder(nomeCampanha);
+}
+
+// Gera o nome da subpasta da campanha nova e avança o contador — chamado só
+// em rifaInicializar (campanha 1) e rifaAdminReiniciarCampanha (campanha N+1).
+function _rifaProximaPastaCampanha() {
+  var cfg = rifaGetConfig();
+  var numero = (Number(cfg.campanha_numero) || 0) + 1;
+  var data = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT', 'yyyy-MM-dd');
+  var nome = 'Campanha ' + numero + ' — ' + data;
+  _rifaSetConfigValor('campanha_numero', numero);
+  _rifaSetConfigValor('campanha_pasta_atual', nome);
+  return nome;
+}
+
+function _rifaAvisarAdminPorEmail(numeros, nome, telefone, urlComprovante) {
+  var cfg = rifaGetConfig();
+  var destino = cfg.admin_email;
+  if (!destino) return;
+  var assunto = 'Rifa: novo comprovante — número(s) ' + numeros.join(', ');
+  var corpo = 'Nome: ' + (nome || '(não informado)') + '\n' +
+              'Telefone: ' + (telefone || '(não informado)') + '\n' +
+              'Número(s): ' + numeros.join(', ') + '\n' +
+              'Comprovante: ' + urlComprovante + '\n\n' +
+              'Confirme no painel admin da rifa.';
+  try { MailApp.sendEmail(destino, assunto, corpo); } catch (_) {}
+}
+
+// Liberação automática de reservas incompletas (sem comprovante).
+// Rodar uma vez `rifaCriarGatilhoLiberacao()` pelo editor pra agendar a cada 5 min.
+function rifaLiberarExpiradas() {
+  var cfg = rifaGetConfig();
+  var minutos = Number(cfg.tempo_reserva_minutos) || 30;
+  var limiteMs = minutos * 60 * 1000;
+  var agora = new Date().getTime();
+
+  var aba = _rifaAbaNumeros();
+  var dados = aba.getDataRange().getValues();
+  var liberouAlguma = false;
+  for (var i = 1; i < dados.length; i++) {
+    var status = dados[i][RIFA_COL_STATUS - 1];
+    if (status !== 'reservado') continue; // só libera quem NÃO enviou comprovante
+    var tsReserva = dados[i][RIFA_COL_TS_RESERVA - 1];
+    if (!tsReserva) continue;
+    var ts = new Date(tsReserva).getTime();
+    if (agora - ts > limiteMs) {
+      var linha = i + 1;
+      aba.getRange(linha, RIFA_COL_STATUS).setValue('disponivel');
+      aba.getRange(linha, RIFA_COL_NOME).setValue('');
+      aba.getRange(linha, RIFA_COL_TELEFONE).setValue('');
+      aba.getRange(linha, RIFA_COL_TS_RESERVA).setValue('');
+      aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
+      aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+      liberouAlguma = true;
+    }
+  }
+  // só gera backup se alguma reserva realmente expirou — esse gatilho roda
+  // a cada 5 minutos pra sempre, não faz sentido escrever no Drive em toda
+  // execução "vazia" (que é a maioria delas)
+  if (liberouAlguma) _rifaAtualizarBackupJson();
+}
+
+function rifaCriarGatilhoLiberacao() {
+  var gatilhos = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < gatilhos.length; i++) {
+    if (gatilhos[i].getHandlerFunction() === 'rifaLiberarExpiradas') ScriptApp.deleteTrigger(gatilhos[i]);
+  }
+  ScriptApp.newTrigger('rifaLiberarExpiradas').timeBased().everyMinutes(5).create();
+}
+
+function rifaAdminListarReservas() {
+  var aba = _rifaAbaNumeros();
+  var dados = aba.getDataRange().getValues();
+  var lista = [];
+  for (var i = 1; i < dados.length; i++) {
+    var status = dados[i][RIFA_COL_STATUS - 1];
+    if (status === 'reservado' || status === 'aguardando_confirmacao') {
+      lista.push({
+        numero: dados[i][RIFA_COL_NUMERO - 1],
+        status: status,
+        nome: dados[i][RIFA_COL_NOME - 1],
+        telefone: dados[i][RIFA_COL_TELEFONE - 1],
+        ehWhatsapp: !!dados[i][RIFA_COL_EH_WHATSAPP - 1],
+        comprovanteUrl: dados[i][RIFA_COL_COMPROVANTE_URL - 1],
+        tsReserva: dados[i][RIFA_COL_TS_RESERVA - 1],
+        tsComprovante: dados[i][RIFA_COL_TS_COMPROVANTE - 1]
+      });
+    }
+  }
+  return { ok: true, reservas: lista };
+}
+
+function rifaAdminConfirmarPagamento(p) {
+  var numero = Number(p.numero);
+  if (!numero) return { ok: false, erro: 'Número inválido.' };
+  var aba = _rifaAbaNumeros();
+  var linha = _rifaLinhaDoNumero(numero);
+  var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+  if (status !== 'aguardando_confirmacao' && status !== 'reservado') {
+    return { ok: false, erro: 'Número não está pendente de confirmação.' };
+  }
+  aba.getRange(linha, RIFA_COL_STATUS).setValue('vendido');
+  aba.getRange(linha, RIFA_COL_TS_CONFIRMACAO).setValue(new Date());
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// "Reverter" — desfaz uma confirmação feita por engano. Só funciona em quem
+// está 'vendido'; volta pra 'aguardando_confirmacao' (o comprovante continua
+// lá, não se perde nada) pra reavaliar com calma antes de confirmar de novo.
+// Não solta o número pra outras pessoas — pra isso existe "Recusar"
+// (rifaAdminCancelarReserva), que joga de volta pra 'disponivel'.
+function rifaAdminReverterConfirmacao(p) {
+  var numero = Number(p.numero);
+  if (!numero) return { ok: false, erro: 'Número inválido.' };
+  var aba = _rifaAbaNumeros();
+  var linha = _rifaLinhaDoNumero(numero);
+  var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+  if (status !== 'vendido') return { ok: false, erro: 'Número não está confirmado como vendido.' };
+  aba.getRange(linha, RIFA_COL_STATUS).setValue('aguardando_confirmacao');
+  aba.getRange(linha, RIFA_COL_TS_CONFIRMACAO).setValue('');
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+function rifaAdminCancelarReserva(p) {
+  var numero = Number(p.numero);
+  if (!numero) return { ok: false, erro: 'Número inválido.' };
+  var aba = _rifaAbaNumeros();
+  var linha = _rifaLinhaDoNumero(numero);
+  var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+  // cancelar uma reserva pendente é reversível sem custo (o número nunca
+  // chegou a ser vendido). Cancelar um número JÁ VENDIDO desfaz um pagamento
+  // que já tinha sido confirmado — exige reconfirmar o PIN do admin, igual
+  // "Reiniciar campanha", pra não acontecer sem querer com um clique errado.
+  if (status === 'vendido' && !_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Essa ação cancela uma venda já confirmada — digite seu PIN atual pra confirmar.' };
+  }
+  aba.getRange(linha, RIFA_COL_STATUS).setValue('disponivel');
+  aba.getRange(linha, RIFA_COL_NOME).setValue('');
+  aba.getRange(linha, RIFA_COL_TELEFONE).setValue('');
+  aba.getRange(linha, RIFA_COL_COMPROVANTE_URL).setValue('');
+  aba.getRange(linha, RIFA_COL_TS_RESERVA).setValue('');
+  aba.getRange(linha, RIFA_COL_TS_COMPROVANTE).setValue('');
+  aba.getRange(linha, RIFA_COL_TS_CONFIRMACAO).setValue('');
+  aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
+  aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// Adiciona um novo bloco de números no fim da sequência (ex.: já tem 100,
+// pede 50 → cria 101..150) e atualiza total_numeros na Config. Usa o mesmo
+// LockService da reserva pra duas chamadas simultâneas não criarem números
+// duplicados.
+function rifaAdminAdicionarBloco(p) {
+  var quantidade = Math.floor(Number(p.quantidade));
+  if (!quantidade || quantidade < 1 || quantidade > 1000) {
+    return { ok: false, erro: 'Quantidade inválida (use um número entre 1 e 1000).' };
+  }
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+
+  try {
+    var aba = _rifaAbaNumeros();
+    var ultimaLinha = aba.getLastRow();
+    var ultimoNumero = ultimaLinha >= 2 ? Number(aba.getRange(ultimaLinha, RIFA_COL_NUMERO).getValue()) : 0;
+
+    var linhas = [];
+    for (var i = 1; i <= quantidade; i++) linhas.push([ultimoNumero + i, 'disponivel', '', '', '', '', '', '', '']);
+    aba.getRange(ultimaLinha + 1, 1, linhas.length, 9).setValues(linhas);
+
+    var novoTotal = ultimoNumero + quantidade;
+    _rifaSetConfigValor('total_numeros', novoTotal);
+
+    var resultado = { ok: true, numeroInicial: ultimoNumero + 1, numeroFinal: novoTotal, novoTotal: novoTotal };
+  } finally {
+    lock.releaseLock();
+  }
+  _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+function _rifaSetConfigValor(chave, valor) {
+  var aba = _rifaAbaConfig();
+  var dados = aba.getDataRange().getValues();
+  for (var i = 1; i < dados.length; i++) {
+    if (dados[i][0] === chave) { aba.getRange(i + 1, 2).setValue(valor); return; }
+  }
+  aba.appendRow([chave, valor]);
+}
+
+// Marca o número sorteado — fica destacado na página pública (via Config).
+// Só aceita número que já está 'vendido' (pago e confirmado), pra não
+// anunciar vencedor de um número que nem foi pago de verdade. Passe
+// numero vazio/0 pra desfazer (caso marque errado).
+function rifaAdminDefinirVencedor(p) {
+  var numero = Number(p.numero) || 0;
+
+  if (!numero) {
+    _rifaSetConfigValor('vencedor_numero', '');
+    _rifaSetConfigValor('vencedor_nome', '');
+    _rifaSetConfigValor('vencedor_video_url', '');
+    _rifaSetConfigValor('vencedor_video_descricao', '');
+    _rifaSetConfigValor('vencedor_mensagem_extra', '');
+    _rifaAtualizarBackupJson();
+    return { ok: true };
+  }
+
+  var aba = _rifaAbaNumeros();
+  var linha = _rifaLinhaDoNumero(numero);
+  var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
+  if (status !== 'vendido') {
+    return { ok: false, erro: 'Esse número não está confirmado como vendido/pago. Confirme o pagamento antes de marcar como vencedor.' };
+  }
+
+  // nome puxado automaticamente de quem reservou esse número — só usa o que
+  // vier em p.nomeExibicao se o admin explicitamente quiser sobrescrever
+  var nomeDoRegistro = aba.getRange(linha, RIFA_COL_NOME).getValue();
+  var nomeExibicao = (p.nomeExibicao || '').toString().trim() || nomeDoRegistro;
+
+  _rifaSetConfigValor('vencedor_numero', numero);
+  _rifaSetConfigValor('vencedor_nome', nomeExibicao);
+  _rifaAtualizarBackupJson();
+  return { ok: true, nome: nomeExibicao };
+}
+
+// Mensagem pessoal do admin pra acompanhar o resultado do sorteio (além do
+// agradecimento genérico fixo que já existe no popup) — ex.: um recado
+// específico daquela campanha, contando como foi, agradecendo de um jeito
+// mais pessoal. Aparece tanto no popup automático de vencedor quanto no
+// botão "Ver prêmio" (ver rifaGetConfig — é só mais uma chave de Config,
+// lida e exibida pelo front). Vazio = não aparece nada extra.
+function rifaAdminDefinirMensagemVencedor(p) {
+  var mensagem = (p.mensagem || '').toString().trim();
+  _rifaSetConfigValor('vencedor_mensagem_extra', mensagem);
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// Guarda o link do vídeo do sorteio (gravado fora do sistema, subido
+// manualmente pro Drive) + uma descrição em texto do que aconteceu na
+// rodada (ex.: "número 58 saiu primeiro mas ninguém comprou, rodamos de
+// novo e saiu o 37"). Separado de rifaAdminDefinirVencedor porque o
+// vídeo/descrição normalmente chegam depois — primeiro marca o vencedor,
+// depois sobe o vídeo e escreve o relato. Só aceita link de Drive com ID
+// reconhecível; p.url vazio apaga o link (esconde o botão "Assistir ao
+// sorteio" de novo) — a descrição pode ficar mesmo sem vídeo, mas só é
+// exibida na página pública junto do vídeo (ver renderizarVencedor no app.js).
+function rifaAdminDefinirVideoSorteio(p) {
+  var url = (p.url || '').toString().trim();
+  var descricao = (p.descricao || '').toString().trim();
+  if (!url) {
+    _rifaSetConfigValor('vencedor_video_url', '');
+    _rifaSetConfigValor('vencedor_video_descricao', descricao);
+    _rifaAtualizarBackupJson();
+    return { ok: true };
+  }
+  if (!_rifaExtrairIdDrive(url)) {
+    return { ok: false, erro: 'Não consegui reconhecer esse link como um link de compartilhamento do Google Drive. Confira se copiou certo (deve conter "/file/d/" ou "id=").' };
+  }
+  _rifaSetConfigValor('vencedor_video_url', url);
+  _rifaSetConfigValor('vencedor_video_descricao', descricao);
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// Sobe o vídeo do sorteio GRAVADO DENTRO DO PRÓPRIO ADMIN (gravação de tela
+// do navegador, via MediaRecorder no front) direto pra subpasta da campanha
+// atual no Drive — sem precisar do passo manual de "gravar fora, subir no
+// Drive, copiar link". Recebe o vídeo em base64 (o front manda o blob
+// convertido), valida que é mesmo um arquivo de vídeo e que não é grande
+// demais pro limite de requisição do Apps Script, salva com o link de
+// compartilhamento já aberto ("qualquer um com o link pode ver") e devolve
+// a URL pronta pra ser passada a rifaAdminDefinirVideoSorteio.
+var RIFA_LIMITE_VIDEO_BYTES = 25 * 1024 * 1024; // ~25MB — folga do limite de payload do Apps Script
+function rifaAdminSubirVideoSorteio(p) {
+  var base64 = (p.base64 || '').toString();
+  var mimeType = (p.mimeType || '').toString();
+  var nomeArquivo = (p.nomeArquivo || 'sorteio.webm').toString();
+
+  if (!base64) return { ok: false, erro: 'Nenhum vídeo recebido.' };
+  if (mimeType.indexOf('video/') !== 0) {
+    return { ok: false, erro: 'Só é possível enviar vídeo (recebido: ' + mimeType + ').' };
+  }
+  // tamanho aproximado do binário a partir do comprimento do base64 (cada 4
+  // chars codificam 3 bytes) — checagem antes de decodificar, pra não gastar
+  // memória decodificando algo que já sabemos que vai estourar o limite
+  var tamanhoAprox = Math.floor(base64.length * 3 / 4);
+  if (tamanhoAprox > RIFA_LIMITE_VIDEO_BYTES) {
+    return { ok: false, erro: 'Vídeo muito grande (~' + Math.round(tamanhoAprox / 1024 / 1024) + ' MB). Grave um trecho mais curto (até uns 20-30 segundos) e tente de novo.' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var bytes = Utilities.base64Decode(base64);
+    var blob = Utilities.newBlob(bytes, mimeType, nomeArquivo);
+    var pasta = _rifaPastaComprovantes();
+    var arquivo = pasta.createFile(blob);
+    arquivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return { ok: true, url: arquivo.getUrl() };
+  } catch (e) {
+    return { ok: false, erro: 'Erro ao salvar o vídeo no Drive: ' + e.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Registro independente (append-only) de cada sorteio rodado, mesmo os que
+// não viraram o resultado final (ex.: saiu um número sem comprador e
+// precisou rodar de novo). Serve de trilha de auditoria separada do vídeo —
+// tem carimbo de data/hora do próprio servidor, que ninguém no navegador
+// consegue editar depois. Nunca é lido pelo front; é só histórico.
+function _rifaAbaSorteios() {
+  var ss = _rifaSs();
+  var aba = ss.getSheetByName('Sorteios');
+  if (!aba) {
+    aba = ss.insertSheet('Sorteios');
+    aba.appendRow(['timestamp', 'numero', 'nome', 'metodo', 'observacao']);
+  }
+  return aba;
+}
+
+function rifaAdminRegistrarSorteio(p) {
+  var numero = Number(p.numero) || 0;
+  if (!numero) return { ok: false, erro: 'Número inválido.' };
+  _rifaAbaSorteios().appendRow([
+    new Date(),
+    numero,
+    (p.nome || '').toString(),
+    (p.metodo || '').toString(),
+    (p.observacao || '').toString()
+  ]);
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// Extrai o ID de arquivo de um link de compartilhamento do Drive, nos dois
+// formatos comuns: .../file/d/ID/view... e .../open?id=ID ou .../uc?id=ID.
+// Retorna '' se não reconhecer — usado tanto pra validar no backend quanto
+// (replicado) pra montar o embed no front.
+function _rifaExtrairIdDrive(url) {
+  var m = String(url).match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : '';
+}
+
+// ───────────────────────────
+// BACKUP JSON — cópia redundante de tudo, atualizada a cada ação
+// ───────────────────────────
+// A planilha já É o banco de dados — isso não substitui ela. É uma segunda
+// cópia, em outro formato (JSON) e em outro lugar (pasta própria no Drive,
+// separada da de comprovantes/vídeos), pra se algo corromper a planilha, o
+// GAS parar de responder, ou a página do GitHub Pages sair do ar, sobrar um
+// retrato recente e legível de tudo (Config + todos os números + histórico
+// de sorteios) pra reconstruir o sistema na mão se precisar.
+var RIFA_PASTA_BACKUPS_JSON = 'Rifa Solidária — Backups JSON (dados)';
+
+// Mesma lógica de "pasta raiz fixa > subpasta por campanha" usada pros
+// comprovantes (_rifaPastaComprovantes), só que isolada numa raiz própria —
+// assim limpar/esvaziar uma não mexe na outra. Generalizada aqui porque os
+// comprovantes já foram revisados e aprovados antes; não duplica a lógica
+// lá, só reaproveita o padrão.
+function _rifaSubpastaDaCampanha(nomeRaiz) {
+  var pastasRaiz = DriveApp.getFoldersByName(nomeRaiz);
+  var raiz = pastasRaiz.hasNext() ? pastasRaiz.next() : DriveApp.createFolder(nomeRaiz);
+  var nomeCampanha = rifaGetConfig().campanha_pasta_atual || 'Campanha 1';
+  var subpastas = raiz.getFoldersByName(nomeCampanha);
+  return subpastas.hasNext() ? subpastas.next() : raiz.createFolder(nomeCampanha);
+}
+
+// Monta o retrato completo do estado atual: toda a Config (chave/valor vira
+// objeto), toda a aba Numeros (cada linha vira objeto usando o cabeçalho
+// como chave) e todo o histórico da aba Sorteios, se ela já existir.
+function _rifaMontarBackupJson() {
+  var ss = _rifaSs();
+
+  var abaConfigSheet = ss.getSheetByName('Config');
+  var config = {};
+  if (abaConfigSheet) {
+    var dadosConfig = abaConfigSheet.getDataRange().getValues();
+    for (var i = 1; i < dadosConfig.length; i++) {
+      if (dadosConfig[i][0]) config[dadosConfig[i][0]] = dadosConfig[i][1];
+    }
+  }
+
+  var dadosNumeros = _rifaAbaNumeros().getDataRange().getValues();
+  var cabecalhoNumeros = dadosNumeros[0];
+  var numeros = [];
+  for (var j = 1; j < dadosNumeros.length; j++) {
+    var linhaObj = {};
+    for (var k = 0; k < cabecalhoNumeros.length; k++) linhaObj[cabecalhoNumeros[k]] = dadosNumeros[j][k];
+    numeros.push(linhaObj);
+  }
+
+  var abaSorteiosSheet = ss.getSheetByName('Sorteios');
+  var sorteios = [];
+  if (abaSorteiosSheet) {
+    var dadosSorteios = abaSorteiosSheet.getDataRange().getValues();
+    var cabecalhoSorteios = dadosSorteios[0];
+    for (var m = 1; m < dadosSorteios.length; m++) {
+      var objS = {};
+      for (var n = 0; n < cabecalhoSorteios.length; n++) objS[cabecalhoSorteios[n]] = dadosSorteios[m][n];
+      sorteios.push(objS);
+    }
+  }
+
+  return JSON.stringify({
+    geradoEm: new Date().toISOString(),
+    campanhaNumero: config.campanha_numero || 0,
+    config: config,
+    numeros: numeros,
+    sorteios: sorteios
+  }, null, 2);
+}
+
+// Sobrescreve (não acumula) o arquivo de backup da campanha atual — manda o
+// anterior pra lixeira e cria um novo com o mesmo nome. Acumular um arquivo
+// novo por ação viraria lixo digital rápido demais (centenas de ações por
+// campanha); o que importa é sempre ter O ÚLTIMO estado, não o histórico
+// de cada JSON intermediário (esse histórico já existe, timestampado, na
+// própria planilha — aba Sorteios e as colunas de tsReserva/tsConfirmacao).
+function _rifaAtualizarBackupJson() {
+  try {
+    var pasta = _rifaSubpastaDaCampanha(RIFA_PASTA_BACKUPS_JSON);
+    var conteudo = _rifaMontarBackupJson();
+    var nomeArquivo = 'backup.json';
+    var existentes = pasta.getFilesByName(nomeArquivo);
+    while (existentes.hasNext()) existentes.next().setTrashed(true);
+    pasta.createFile(Utilities.newBlob(conteudo, 'application/json', nomeArquivo));
+  } catch (e) {
+    // o backup é uma rede de segurança, nunca pode ser o motivo de uma ação
+    // do usuário/admin falhar — qualquer erro aqui (cota do Drive, timeout)
+    // fica só registrado no log de execução do Apps Script, em silêncio
+    console.error('Falha ao atualizar backup JSON: ' + e.message);
+  }
+}
+
+function rifaAdminListarVendidos() {
+  var aba = _rifaAbaNumeros();
+  var dados = aba.getDataRange().getValues();
+  var lista = [];
+  for (var i = 1; i < dados.length; i++) {
+    if (dados[i][RIFA_COL_STATUS - 1] === 'vendido') {
+      lista.push({
+        numero: dados[i][RIFA_COL_NUMERO - 1],
+        nome: dados[i][RIFA_COL_NOME - 1],
+        telefone: dados[i][RIFA_COL_TELEFONE - 1],
+        ehWhatsapp: !!dados[i][RIFA_COL_EH_WHATSAPP - 1],
+        comprovanteUrl: dados[i][RIFA_COL_COMPROVANTE_URL - 1],
+        tsConfirmacao: dados[i][RIFA_COL_TS_CONFIRMACAO - 1]
+      });
+    }
+  }
+  return { ok: true, vendidos: lista };
+}
+
+// Chaves de conteúdo da campanha — tudo que muda de uma campanha pra outra
+// (produto, foto, Pix, história, textos). NÃO inclui: total_numeros
+// (gerenciado por rifaAdminAdicionarBloco/rifaAdminReiniciarCampanha),
+// vencedor_numero/vencedor_nome (gerenciados por rifaAdminDefinirVencedor).
+var RIFA_CHAVES_CONTEUDO = [
+  'titulo_rifa', 'subtitulo_rifa', 'pix_chave', 'pix_nome', 'valor_numero',
+  'tempo_reserva_minutos', 'produto_titulo', 'produto_descricao', 'produto_foto_url',
+  'sorteio_data_hora', 'sorteio_percentual_gatilho', 'sorteio_metodo',
+  'admin_email', 'contato_whatsapp', 'sogro_nome', 'sogro_foto_url', 'sogro_historia'
+];
+
+// Atualiza em lote qualquer subconjunto das chaves de conteúdo da campanha —
+// o admin edita tudo pelo painel, sem precisar abrir a planilha. Só grava as
+// chaves que vierem presentes em p (permite salvar um campo de cada vez ou
+// o formulário inteiro de uma vez).
+function rifaAdminAtualizarConfig(p) {
+  var gravadas = [];
+  RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
+    if (p[chave] !== undefined) {
+      _rifaSetConfigValor(chave, p[chave]);
+      gravadas.push(chave);
+    }
+  });
+  if (!gravadas.length) return { ok: false, erro: 'Nenhum campo enviado pra salvar.' };
+  _rifaAtualizarBackupJson();
+  return { ok: true, gravadas: gravadas };
+}
+
+// Reaproveita o mesmo backend/planilha pra uma campanha nova do zero:
+// arquiva os números da campanha atual (não apaga — copia pra uma aba
+// "Numeros_arquivo_<data>"), recria a grade de números zerada, limpa todo o
+// conteúdo específico da campanha (produto, Pix, história, vencedor) e, por
+// segurança, derruba o PIN de volta pro bootstrap (RIFA_ADMIN_PIN) — quem
+// for usar o painel na campanha nova precisa passar pela troca de PIN de
+// novo, igual no primeiro uso. Exige reconfirmar o PIN atual (pinConfirmacao)
+// mesmo já estando logado com o token admin — é a ação mais destrutiva do
+// sistema, apaga o histórico de vendas em uso.
+function rifaAdminReiniciarCampanha(p) {
+  if (!_rifaPinConfere(p.pinConfirmacao)) {
+    return { ok: false, erro: 'PIN incorreto. Reinício cancelado — nada foi apagado.' };
+  }
+
+  var quantidadeInicial = Math.floor(Number(p.quantidadeInicial)) || 100;
+  if (quantidadeInicial < 1 || quantidadeInicial > 1000) {
+    return { ok: false, erro: 'Quantidade inicial inválida (use um número entre 1 e 1000).' };
+  }
+
+  // trava igual as outras escritas — sem isso, dois cliques rápidos (ou duas
+  // abas) rodando esta função ao mesmo tempo podiam duplicar o número da
+  // campanha (campanha_numero lido-e-escrito por duas execuções em paralelo)
+  // ou criar duas subpastas de comprovante pra mesma campanha
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
+
+  try {
+    var ss = _rifaSs();
+    var abaAtual = _rifaAbaNumeros();
+    var cfgAntes = rifaGetConfig(); // captura a campanha que está prestes a ser arquivada
+
+    // arquiva a campanha anterior em vez de apagar de vez — fica recuperável
+    var agora = new Date();
+    var sufixo = Utilities.formatDate(agora, Session.getScriptTimeZone() || 'GMT', 'yyyyMMdd_HHmmss');
+    var nomeAbaArquivo = 'Numeros_arquivo_' + sufixo;
+    abaAtual.copyTo(ss).setName(nomeAbaArquivo);
+
+    // registra o vínculo aba-arquivada ↔ pasta-do-Drive dessa campanha —
+    // é o que permite apagar essa campanha específica depois, sem mexer nas
+    // outras. Se a campanha anterior nunca chegou a ter pasta (primeiríssimo
+    // uso do sistema, campanha_pasta_atual ainda vazia), não há nada de
+    // Drive pra vincular — pula o registro, não existe o que apagar depois.
+    if (cfgAntes.campanha_pasta_atual) {
+      _rifaAbaHistorico().appendRow([
+        Number(cfgAntes.campanha_numero) || 0,
+        cfgAntes.campanha_pasta_atual,
+        nomeAbaArquivo,
+        agora
+      ]);
+    }
+
+    // recria a grade zerada
+    abaAtual.clear();
+    abaAtual.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+    var linhas = [];
+    for (var n = 1; n <= quantidadeInicial; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
+    abaAtual.getRange(2, 1, linhas.length, 9).setValues(linhas);
+
+    // limpa o conteúdo da campanha anterior — produto, Pix, história, textos
+    _rifaSetConfigValor('total_numeros', quantidadeInicial);
+    _rifaSetConfigValor('pix_chave', '');
+    _rifaSetConfigValor('pix_nome', '');
+    _rifaSetConfigValor('produto_titulo', '');
+    _rifaSetConfigValor('produto_descricao', '');
+    _rifaSetConfigValor('produto_foto_url', '');
+    _rifaSetConfigValor('sogro_nome', '');
+    _rifaSetConfigValor('sogro_foto_url', '');
+    _rifaSetConfigValor('sogro_historia', '');
+    _rifaSetConfigValor('sorteio_data_hora', '');
+    _rifaSetConfigValor('titulo_rifa', 'Rifa Solidária');
+    _rifaSetConfigValor('subtitulo_rifa', '');
+    _rifaSetConfigValor('vencedor_numero', '');
+    _rifaSetConfigValor('vencedor_nome', '');
+    _rifaSetConfigValor('vencedor_video_url', '');
+    _rifaSetConfigValor('vencedor_video_descricao', '');
+    _rifaSetConfigValor('vencedor_mensagem_extra', '');
+    // valor_numero, tempo_reserva_minutos, sorteio_percentual_gatilho, sorteio_metodo,
+    // admin_email e contato_whatsapp ficam como estavam — são operacionais, não
+    // mudam de campanha pra campanha; o admin edita de novo se quiser.
+
+    // abre uma subpasta NOVA no Drive pra essa campanha — os comprovantes da
+    // campanha anterior ficam intocados na subpasta antiga, sem se misturar
+    var pastaCampanha = _rifaProximaPastaCampanha();
+
+    // derruba o PIN pro bootstrap — próximo acesso pede o PIN inicial e força
+    // trocar de novo, igual no primeiro uso do sistema
+    PropertiesService.getScriptProperties().deleteProperty('RIFA_ADMIN_PIN_HASH');
+
+    var resultado = {
+      ok: true,
+      arquivoCriado: 'Numeros_arquivo_' + sufixo,
+      pastaCampanha: pastaCampanha,
+      quantidadeInicial: quantidadeInicial
+    };
+  } finally {
+    lock.releaseLock();
+  }
+  // já grava o primeiro backup.json da campanha NOVA — a pasta já existe
+  // (criada acima) e o estado zerado também merece um retrato desde já
+  _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+// Lista de chaves/valores padrão da Config — usada tanto por rifaInicializar
+// (primeira vez, planilha nova) quanto por rifaAdminApagarTudoDeVez (reset
+// total, mesma planilha). Função em vez de array fixo porque total_numeros
+// muda conforme a quantidade pedida em cada caso.
+function _rifaConfigPadrao(totalNumeros) {
+  return [
+    ['pix_chave', 'COLOQUE_SUA_CHAVE_PIX_AQUI'],
+    ['pix_nome', 'Nome do titular da chave Pix'],
+    ['valor_numero', 15],
+    ['total_numeros', totalNumeros],
+    ['tempo_reserva_minutos', 30],
+    ['produto_titulo', 'Kit Natura Ekos Maracujá'],
+    ['produto_descricao', 'Um kit completo pra relaxar: óleo corporal Trifólio, creme para o corpo e sabonete líquido, todos com o perfume adocicado e refrescante do maracujá. Vem na embalagem presente da Natura, pronto pra presentear (ou se presentear) assim que o número sortudo sair.'],
+    ['produto_foto_url', ''],
+    ['sorteio_data_hora', ''],
+    ['sorteio_percentual_gatilho', 95],
+    ['sorteio_metodo', 'Sorteio ao vivo, gravado na própria plataforma, entre os números confirmados/pagos'],
+    ['admin_email', 'seuemail@gmail.com'],
+    ['titulo_rifa', 'Rifa Solidária'],
+    ['subtitulo_rifa', 'Toda ajuda vai direto para o tratamento de saúde.'],
+    ['sogro_nome', ''],
+    ['sogro_foto_url', ''],
+    ['sogro_historia', ''],
+    ['contato_whatsapp', ''],
+    ['vencedor_numero', ''],
+    ['vencedor_nome', ''],
+    ['vencedor_video_url', ''],
+    ['vencedor_video_descricao', ''],
+    ['vencedor_mensagem_extra', ''],
+    ['campanha_numero', 0],
+    ['campanha_pasta_atual', '']
+  ];
+}
+
+// Lista as campanhas já arquivadas (passadas por "Reiniciar campanha"),
+// pra admin escolher uma específica pra apagar sem precisar zerar tudo.
+// A campanha ATUAL nunca aparece aqui — só vira uma linha quando for
+// arquivada na próxima vez que alguém reiniciar.
+function rifaAdminListarCampanhasArquivadas() {
+  var aba = _rifaAbaHistorico();
+  var dados = aba.getDataRange().getValues();
+  var campanhas = [];
+  for (var i = 1; i < dados.length; i++) { // pula o cabeçalho
+    campanhas.push({
+      numeroCampanha: dados[i][0],
+      nomePasta: dados[i][1],
+      nomeAbaArquivo: dados[i][2],
+      dataArquivamento: dados[i][3]
+    });
+  }
+  campanhas.reverse(); // mais recente primeiro
+  return { ok: true, campanhas: campanhas };
+}
+
+// Apaga de vez UMA campanha arquivada específica: a aba "Numeros_arquivo_*"
+// dela na planilha e as subpastas correspondentes (mesmo nome) dentro das
+// duas pastas raiz do Drive (comprovantes e backups JSON). As outras
+// campanhas arquivadas e a campanha atual em uso ficam intocadas — essa é a
+// diferença pra "Apagar tudo de vez", que zera o sistema inteiro.
+function rifaAdminApagarCampanhaArquivada(p) {
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Nada foi apagado.' };
+  }
+  var nomeAbaArquivo = (p.nomeAbaArquivo || '').toString();
+  if (!nomeAbaArquivo) return { ok: false, erro: 'Campanha arquivada não informada.' };
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
+
+  try {
+    var abaHistorico = _rifaAbaHistorico();
+    var dados = abaHistorico.getDataRange().getValues();
+    var linhaEncontrada = -1;
+    var nomePasta = '';
+    for (var i = 1; i < dados.length; i++) {
+      if (dados[i][2] === nomeAbaArquivo) { linhaEncontrada = i + 1; nomePasta = dados[i][1]; break; }
+    }
+    if (linhaEncontrada === -1) {
+      return { ok: false, erro: 'Essa campanha arquivada não foi encontrada (já pode ter sido apagada).' };
+    }
+
+    var ss = _rifaSs();
+    var abaArquivo = ss.getSheetByName(nomeAbaArquivo);
+    if (abaArquivo) ss.deleteSheet(abaArquivo);
+
+    // trasha só a subpasta DESSA campanha dentro de cada raiz — nunca a
+    // pasta raiz inteira (que levaria junto as outras campanhas)
+    if (nomePasta) {
+      var raizComprovantes = DriveApp.getFoldersByName(RIFA_PASTA_COMPROVANTES);
+      if (raizComprovantes.hasNext()) {
+        var subComprovantes = raizComprovantes.next().getFoldersByName(nomePasta);
+        while (subComprovantes.hasNext()) subComprovantes.next().setTrashed(true);
+      }
+      var raizBackups = DriveApp.getFoldersByName(RIFA_PASTA_BACKUPS_JSON);
+      if (raizBackups.hasNext()) {
+        var subBackups = raizBackups.next().getFoldersByName(nomePasta);
+        while (subBackups.hasNext()) subBackups.next().setTrashed(true);
+      }
+    }
+
+    abaHistorico.deleteRow(linhaEncontrada);
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+
+// Diferente de rifaAdminReiniciarCampanha (que ARQUIVA a campanha anterior —
+// mantém a aba Numeros_arquivo_* e as pastas antigas do Drive intocadas),
+// esta apaga de vez: manda as pastas RAIZ de comprovantes e de backups JSON
+// inteiras pra lixeira do Drive (todas as campanhas dentro, não só a atual),
+// apaga as abas de arquivo e a de Sorteios, e recomeça do zero como se a
+// planilha tivesse acabado de ser inicializada pela primeira vez. Pensada
+// pra quando o admin quer mesmo zerar tudo (ex.: testes antigos, campanha
+// cancelada) e não precisa manter histórico nenhum. Chamável só pelo admin
+// autenticado (token) e só com o PIN reconfirmado — é a ação mais destrutiva
+// do sistema, ainda mais que "Reiniciar campanha".
+function rifaAdminApagarTudoDeVez(p) {
+  if (!_rifaPinConfere(p.pinConfirmacao)) {
+    return { ok: false, erro: 'PIN incorreto. Nada foi apagado.' };
+  }
+
+  var quantidadeInicial = Math.floor(Number(p.quantidadeInicial)) || 100;
+  if (quantidadeInicial < 1 || quantidadeInicial > 1000) {
+    return { ok: false, erro: 'Quantidade inicial inválida (use um número entre 1 e 1000).' };
+  }
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
+
+  try {
+    var ss = _rifaSs();
+
+    // apaga todo o histórico dentro da própria planilha: abas de arquivo de
+    // campanhas antigas (Numeros_arquivo_*) e o log de sorteios
+    var folhas = ss.getSheets();
+    for (var i = 0; i < folhas.length; i++) {
+      var nomeFolha = folhas[i].getName();
+      if (nomeFolha.indexOf('Numeros_arquivo_') === 0 || nomeFolha === 'Sorteios' || nomeFolha === 'Campanhas_Historico') {
+        ss.deleteSheet(folhas[i]);
+      }
+    }
+
+    // manda as pastas RAIZ pra lixeira — isso leva junto TODAS as subpastas de
+    // campanha dentro delas (comprovantes e vídeos de sorteio de toda a
+    // história, mais todos os backup.json antigos). Fica recuperável na
+    // lixeira do Drive por um tempo, não é apagado na hora.
+    var pastasComprovantesRaiz = DriveApp.getFoldersByName(RIFA_PASTA_COMPROVANTES);
+    while (pastasComprovantesRaiz.hasNext()) pastasComprovantesRaiz.next().setTrashed(true);
+    var pastasBackupRaiz = DriveApp.getFoldersByName(RIFA_PASTA_BACKUPS_JSON);
+    while (pastasBackupRaiz.hasNext()) pastasBackupRaiz.next().setTrashed(true);
+
+    // recria a grade zerada
+    var abaNumeros = ss.getSheetByName('Numeros') || ss.insertSheet('Numeros');
+    abaNumeros.clear();
+    abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+    var linhas = [];
+    for (var n = 1; n <= quantidadeInicial; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
+    abaNumeros.getRange(2, 1, linhas.length, 9).setValues(linhas);
+
+    // Config volta aos valores padrão de fábrica (mesmos de rifaInicializar) —
+    // inclusive campanha_numero zerado, pra _rifaProximaPastaCampanha() criar
+    // "Campanha 1" de novo em vez de continuar contando de onde parou
+    var abaConfig = ss.getSheetByName('Config') || ss.insertSheet('Config');
+    abaConfig.clear();
+    abaConfig.appendRow(['chave', 'valor']);
+    var padroes = _rifaConfigPadrao(quantidadeInicial);
+    abaConfig.getRange(2, 1, padroes.length, 2).setValues(padroes);
+    SpreadsheetApp.flush();
+
+    var pastaCampanha = _rifaProximaPastaCampanha(); // campanha_numero volta a virar 1 aqui
+
+    // derruba o PIN pro bootstrap — igual "Reiniciar campanha": o próximo
+    // acesso ao painel pede o PIN inicial e força trocar de novo
+    PropertiesService.getScriptProperties().deleteProperty('RIFA_ADMIN_PIN_HASH');
+
+    var resultado = { ok: true, pastaCampanha: pastaCampanha, quantidadeInicial: quantidadeInicial };
+  } finally {
+    lock.releaseLock();
+  }
+  _rifaAtualizarBackupJson();
+  return resultado;
+}
+
+// Rodar UMA VEZ pelo editor do Apps Script, depois de criar a planilha da
+// rifa e configurar RIFA_SHEET_ID nas Script Properties.
+function rifaInicializar() {
+  var ss = _rifaSs();
+
+  var abaNumeros = ss.getSheetByName('Numeros') || ss.insertSheet('Numeros');
+  abaNumeros.clear();
+  abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+  var linhas = [];
+  for (var n = 1; n <= 100; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
+  abaNumeros.getRange(2, 1, linhas.length, 9).setValues(linhas);
+
+  var abaConfig = ss.getSheetByName('Config') || ss.insertSheet('Config');
+  abaConfig.clear();
+  abaConfig.appendRow(['chave', 'valor']);
+  var padroes = _rifaConfigPadrao(100);
+  abaConfig.getRange(2, 1, padroes.length, 2).setValues(padroes);
+  SpreadsheetApp.flush();
+
+  var pastaCampanha = _rifaProximaPastaCampanha(); // campanha_numero vira 1 aqui
+
+  SpreadsheetApp.flush();
+  _rifaAtualizarBackupJson();
+  return 'Planilha da rifa inicializada: 100 números + Config com valores padrão. Pasta de comprovantes: "' + pastaCampanha + '". Edite a aba Config com os dados reais.';
+}
+
+// Rodar UMA VEZ pelo editor, quando a rifa terminar, pra desligar tudo que é
+// temporário sem mexer em nada do I.Merca de verdade:
+//   - remove o gatilho de liberação automática
+//   - manda a planilha da rifa pra lixeira do Drive (recuperável por 30 dias,
+//     não é apagado na hora — só depois que você esvaziar a lixeira)
+//   - manda a pasta de comprovantes pra lixeira do Drive (mesma coisa)
+// Isso NÃO remove o bloco de código nem a Script Property RIFA_SHEET_ID —
+// essas duas partes continuam precisando ser apagadas manualmente (ver
+// instruções no topo deste bloco), porque mexer em código/propriedades via
+// código é mais arriscado que simplesmente ignorá-las depois de vazias.
+function rifaDesativarTudo() {
+  var relatorio = [];
+
+  var gatilhos = ScriptApp.getProjectTriggers();
+  var removidos = 0;
+  for (var i = 0; i < gatilhos.length; i++) {
+    if (gatilhos[i].getHandlerFunction() === 'rifaLiberarExpiradas') {
+      ScriptApp.deleteTrigger(gatilhos[i]);
+      removidos++;
+    }
+  }
+  relatorio.push('Gatilhos de liberação automática removidos: ' + removidos);
+
+  if (RIFA_SHEET_ID) {
+    try {
+      DriveApp.getFileById(RIFA_SHEET_ID).setTrashed(true);
+      relatorio.push('Planilha da rifa movida para a lixeira do Drive.');
+    } catch (e) {
+      relatorio.push('Não encontrei/consegui mover a planilha: ' + e.message);
+    }
+  } else {
+    relatorio.push('RIFA_SHEET_ID não configurado — nada a fazer com a planilha.');
+  }
+
+  try {
+    // trashar a pasta raiz leva junto todas as subpastas de campanha que
+    // existirem dentro dela (Campanha 1, Campanha 2, ...) — comportamento
+    // padrão do Drive, não precisa trashar cada subpasta uma por uma
+    var pastas = DriveApp.getFoldersByName(RIFA_PASTA_COMPROVANTES);
+    var qtdPastas = 0;
+    while (pastas.hasNext()) { pastas.next().setTrashed(true); qtdPastas++; }
+    relatorio.push('Pasta(s) raiz de comprovantes (com todas as subpastas de campanha) movida(s) para a lixeira: ' + qtdPastas);
+  } catch (e) {
+    relatorio.push('Erro ao mover a pasta de comprovantes: ' + e.message);
+  }
+
+  relatorio.push('');
+  relatorio.push('Falta manualmente: 1) apagar a Script Property RIFA_SHEET_ID,');
+  relatorio.push('2) apagar este bloco inteiro do backend.gs e reimplantar,');
+  relatorio.push('3) esvaziar a lixeira do Drive quando tiver certeza que não precisa mais.');
+
+  var msg = relatorio.join('\n');
+  Logger.log(msg);
+  return msg;
+}
+// ═══════════════════════════════════════════════════════════════
+// FIM DO BLOCO RIFA SOLIDÁRIA
+// ═══════════════════════════════════════════════════════════════
