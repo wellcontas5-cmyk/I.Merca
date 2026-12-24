@@ -2023,7 +2023,13 @@ var RIFA_COL_NUMERO = 1, RIFA_COL_STATUS = 2, RIFA_COL_NOME = 3, RIFA_COL_TELEFO
     // na reserva, guardado só no navegador de quem reservou; rifaCancelarReservaPropria
     // exige esse código bater, pra quem só SABE o número (público, visível pra
     // qualquer um na grade) não conseguir cancelar a reserva de outra pessoa.
-    RIFA_COL_CODIGO_RESERVA = 10;
+    RIFA_COL_CODIGO_RESERVA = 10,
+    // coluna 11, adicionada depois (migração aditiva) — flag TRUE/FALSE: a
+    // pessoa autorizou (no envio do comprovante) que o próprio nome apareça
+    // pra qualquer visitante que clicar no número dela. Sem essa coluna
+    // (planilha antiga) ou com ela vazia/FALSE, rifaGetGrade não expõe nome
+    // nenhum — mostra só "reservado"/"vendido" sem identificar ninguém.
+    RIFA_COL_NOME_PUBLICO = 11;
 
 function _rifaSs()        { return SpreadsheetApp.openById(RIFA_SHEET_ID); }
 
@@ -2075,10 +2081,13 @@ function rifaGetGrade() {
   var prazoMs = (Number(cfg.tempo_reserva_minutos) || 30) * 60 * 1000;
   var grade = [];
   for (var i = 1; i < dados.length; i++) {
+    // nome só sai daqui se a própria pessoa autorizou (RIFA_COL_NOME_PUBLICO)
+    // no envio do comprovante — sem autorização, qualquer um vê só o status
+    var nomePublico = dados[i][RIFA_COL_NOME_PUBLICO - 1] === true;
     var item = {
       numero: dados[i][RIFA_COL_NUMERO - 1],
       status: dados[i][RIFA_COL_STATUS - 1],
-      nome: dados[i][RIFA_COL_NOME - 1] || ''
+      nome: nomePublico ? (dados[i][RIFA_COL_NOME - 1] || '') : ''
     };
     if (item.status === 'reservado') {
       var tsReserva = dados[i][RIFA_COL_TS_RESERVA - 1];
@@ -2230,6 +2239,7 @@ function rifaCancelarReservaPropria(p) {
       aba.getRange(linha, RIFA_COL_TS_RESERVA).setValue('');
       aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
       aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+      aba.getRange(linha, RIFA_COL_NOME_PUBLICO).setValue(false);
       resultado = { ok: true };
     }
   } finally {
@@ -2249,10 +2259,16 @@ function rifaEnviarComprovante(p) {
   // reserva com um "false" default toda vez que o comprovante for reenviado
   var temEhWhatsapp = typeof p.ehWhatsapp !== 'undefined';
   var ehWhatsapp = !!p.ehWhatsapp;
+  var nomePublico = !!p.nomePublico;
   var base64 = p.arquivoBase64;
   var mimeType = p.mimeType || 'image/jpeg';
   var nomeArquivo = p.nomeArquivo || 'comprovante.jpg';
   if (!numeros || !numeros.length) return { ok: false, erro: 'Nenhum número informado.' };
+  // nome e telefone são obrigatórios pra enviar o comprovante — sem eles o
+  // admin não consegue identificar quem pagou (nome não aparece pra mais
+  // ninguém a menos que a própria pessoa autorize, via nomePublico)
+  if (!nome) return { ok: false, erro: 'Informe seu nome.' };
+  if (!telefone) return { ok: false, erro: 'Informe seu telefone de contato.' };
   if (!base64) return { ok: false, erro: 'Comprovante não recebido.' };
   // o navegador já filtra, mas não confia só nisso — alguém pode chamar a
   // API direto. Só imagem é aceita (nunca vídeo/áudio/PDF por engano).
@@ -2288,8 +2304,9 @@ function rifaEnviarComprovante(p) {
       for (var j = 0; j < numeros.length; j++) {
         var l = _rifaLinhaDoNumero(numeros[j]);
         aba.getRange(l, RIFA_COL_STATUS).setValue('aguardando_confirmacao');
-        if (nome) aba.getRange(l, RIFA_COL_NOME).setValue(nome);
-        if (telefone) aba.getRange(l, RIFA_COL_TELEFONE).setValue(telefone);
+        aba.getRange(l, RIFA_COL_NOME).setValue(nome);
+        aba.getRange(l, RIFA_COL_TELEFONE).setValue(telefone);
+        aba.getRange(l, RIFA_COL_NOME_PUBLICO).setValue(nomePublico);
         if (temEhWhatsapp) aba.getRange(l, RIFA_COL_EH_WHATSAPP).setValue(ehWhatsapp);
         aba.getRange(l, RIFA_COL_COMPROVANTE_URL).setValue(url);
         aba.getRange(l, RIFA_COL_TS_COMPROVANTE).setValue(agora);
@@ -2373,6 +2390,7 @@ function rifaLiberarExpiradas() {
       aba.getRange(linha, RIFA_COL_TS_RESERVA).setValue('');
       aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
       aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+      aba.getRange(linha, RIFA_COL_NOME_PUBLICO).setValue(false);
       liberouAlguma = true;
     }
   }
@@ -2467,6 +2485,7 @@ function rifaAdminCancelarReserva(p) {
   aba.getRange(linha, RIFA_COL_TS_CONFIRMACAO).setValue('');
   aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue('');
   aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).setValue('');
+  aba.getRange(linha, RIFA_COL_NOME_PUBLICO).setValue(false);
   _rifaAtualizarBackupJson();
   return { ok: true };
 }
@@ -2859,7 +2878,7 @@ function rifaAdminReiniciarCampanha(p) {
 
     // recria a grade zerada
     abaAtual.clear();
-    abaAtual.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+    abaAtual.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva', 'nomePublico']);
     var linhas = [];
     for (var n = 1; n <= quantidadeInicial; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
     abaAtual.getRange(2, 1, linhas.length, 9).setValues(linhas);
@@ -3064,7 +3083,7 @@ function rifaAdminApagarTudoDeVez(p) {
     // recria a grade zerada
     var abaNumeros = ss.getSheetByName('Numeros') || ss.insertSheet('Numeros');
     abaNumeros.clear();
-    abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+    abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva', 'nomePublico']);
     var linhas = [];
     for (var n = 1; n <= quantidadeInicial; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
     abaNumeros.getRange(2, 1, linhas.length, 9).setValues(linhas);
@@ -3100,7 +3119,7 @@ function rifaInicializar() {
 
   var abaNumeros = ss.getSheetByName('Numeros') || ss.insertSheet('Numeros');
   abaNumeros.clear();
-  abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva']);
+  abaNumeros.appendRow(['numero', 'status', 'nome', 'telefone', 'comprovanteUrl', 'tsReserva', 'tsComprovante', 'tsConfirmacao', 'ehWhatsapp', 'codigoReserva', 'nomePublico']);
   var linhas = [];
   for (var n = 1; n <= 100; n++) linhas.push([n, 'disponivel', '', '', '', '', '', '', '']);
   abaNumeros.getRange(2, 1, linhas.length, 9).setValues(linhas);
