@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.8 — 2026-12-24
+// Versão 2.9 — 2026-12-24
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.8', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '2.9', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
@@ -75,8 +75,8 @@ function _rotear(p) {
         case 'rifaAdminSubirVideoSorteio':  return rifaAdminSubirVideoSorteio(p);
         case 'rifaAdminRegistrarSorteio':   return rifaAdminRegistrarSorteio(p);
         case 'rifaAdminAtualizarConfig':    return rifaAdminAtualizarConfig(p);
-        case 'rifaAdminPublicarConteudo':   return rifaAdminPublicarConteudo();
-        case 'rifaAdminDespublicar':        return rifaAdminDespublicar();
+        case 'rifaAdminPublicarConteudo':   return rifaAdminPublicarConteudo(p);
+        case 'rifaAdminDespublicar':        return rifaAdminDespublicar(p);
         case 'rifaAdminReiniciarCampanha':  return rifaAdminReiniciarCampanha(p);
         case 'rifaAdminApagarTudoDeVez':   return rifaAdminApagarTudoDeVez(p);
         case 'rifaAdminListarCampanhasArquivadas': return rifaAdminListarCampanhasArquivadas();
@@ -2105,7 +2105,12 @@ function rifaGetConfigPublica() {
 // é só depois desse clique que qualquer edição vira visível pra quem acessa
 // o link. Também liga `publicado = true`, então se a rifa estava "fora do
 // ar" (ver rifaAdminDespublicar), publicar de novo já reabre o link.
-function rifaAdminPublicarConteudo() {
+function rifaAdminPublicarConteudo(p) {
+  // publicar muda o que todo mundo vê no link — mesmo PIN que qualquer
+  // outra ação que afeta todo mundo de uma vez (reiniciar campanha, apagar tudo)
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra publicar.' };
+  }
   var draft = rifaGetConfig();
   RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
     _rifaSetConfigValor(chave + '__publicado', draft[chave] !== undefined ? draft[chave] : '');
@@ -2121,7 +2126,12 @@ function rifaAdminPublicarConteudo() {
 // última versão publicada. Quem acessa o link só vê a tela de "fora do ar"
 // até alguém clicar em Publicar de novo (que também já volta a colocar no
 // ar, com o que estiver no rascunho naquele momento).
-function rifaAdminDespublicar() {
+function rifaAdminDespublicar(p) {
+  // mesmo PIN exigido pra publicar — tirar do ar também afeta todo mundo
+  // que tenta acessar o link, não é uma ação de risco baixo
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra tirar do ar.' };
+  }
   _rifaSetConfigValor('publicado', false);
   _rifaAtualizarBackupJson();
   return { ok: true };
