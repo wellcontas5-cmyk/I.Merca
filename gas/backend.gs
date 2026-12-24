@@ -51,7 +51,7 @@ function _rotear(p) {
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
-    if (acao === 'rifaGetConfig')        return rifaGetConfig();
+    if (acao === 'rifaGetConfig')        return rifaGetConfigPublica();
     if (acao === 'rifaGetGrade')         return rifaGetGrade();
     if (acao === 'rifaReservar')         return rifaReservar(p);
     if (acao === 'rifaCancelarReservaPropria') return rifaCancelarReservaPropria(p);
@@ -75,6 +75,8 @@ function _rotear(p) {
         case 'rifaAdminSubirVideoSorteio':  return rifaAdminSubirVideoSorteio(p);
         case 'rifaAdminRegistrarSorteio':   return rifaAdminRegistrarSorteio(p);
         case 'rifaAdminAtualizarConfig':    return rifaAdminAtualizarConfig(p);
+        case 'rifaAdminPublicarConteudo':   return rifaAdminPublicarConteudo();
+        case 'rifaAdminDespublicar':        return rifaAdminDespublicar();
         case 'rifaAdminReiniciarCampanha':  return rifaAdminReiniciarCampanha(p);
         case 'rifaAdminApagarTudoDeVez':   return rifaAdminApagarTudoDeVez(p);
         case 'rifaAdminListarCampanhasArquivadas': return rifaAdminListarCampanhasArquivadas();
@@ -2066,6 +2068,65 @@ function rifaGetConfig() {
   return cfg;
 }
 
+// Config que o VISITANTE recebe — usada pela ação pública "rifaGetConfig"
+// (não pelo admin, que continua lendo rifaGetConfig() puro pra editar o
+// rascunho). Pra cada campo de RIFA_CHAVES_CONTEUDO (título, produto, foto,
+// Pix, história, sorteio, contato, valor por número, tempo de reserva),
+// retorna a cópia "congelada" no último clique em Publicar — nunca o que
+// está sendo editado agora no formulário. Campos fora dessa lista (vencedor,
+// campanha atual, vídeo do sorteio, etc.) não têm rascunho — são mudados por
+// ações próprias do admin (marcar vencedor, adicionar bloco) e sempre
+// valeram na hora, antes desta função existir; continuam assim.
+//
+// `publicado` (bool) e `publicado_em` (ISO) dizem se a rifa está "no ar" e
+// desde quando — o site público mostra uma tela de "fora do ar" em vez da
+// grade inteira quando `publicado` é falso, e isso cobre inclusive antes do
+// primeiro "Publicar" de uma campanha nova (os campos de conteúdo voltam
+// vazios porque nunca foram publicados, então nem adiantaria mostrá-los).
+function rifaGetConfigPublica() {
+  var draft = rifaGetConfig();
+  var cfg = {};
+  for (var k in draft) {
+    if (RIFA_CHAVES_CONTEUDO.indexOf(k) === -1 && k.indexOf('__publicado') === -1) {
+      cfg[k] = draft[k];
+    }
+  }
+  RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
+    cfg[chave] = draft[chave + '__publicado'] || '';
+  });
+  cfg.publicado = draft.publicado === true || draft.publicado === 'true';
+  cfg.publicado_em = draft.publicado_em || '';
+  cfg.ok = true;
+  return cfg;
+}
+
+// "Publicar": congela o rascunho atual (tudo que está no formulário de
+// conteúdo do admin agora, nesse exato momento) como a versão pública —
+// é só depois desse clique que qualquer edição vira visível pra quem acessa
+// o link. Também liga `publicado = true`, então se a rifa estava "fora do
+// ar" (ver rifaAdminDespublicar), publicar de novo já reabre o link.
+function rifaAdminPublicarConteudo() {
+  var draft = rifaGetConfig();
+  RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
+    _rifaSetConfigValor(chave + '__publicado', draft[chave] !== undefined ? draft[chave] : '');
+  });
+  var agora = new Date().toISOString();
+  _rifaSetConfigValor('publicado', true);
+  _rifaSetConfigValor('publicado_em', agora);
+  _rifaAtualizarBackupJson();
+  return { ok: true, publicadoEm: agora };
+}
+
+// Tira a rifa do ar sem apagar absolutamente nada — nem o rascunho, nem a
+// última versão publicada. Quem acessa o link só vê a tela de "fora do ar"
+// até alguém clicar em Publicar de novo (que também já volta a colocar no
+// ar, com o que estiver no rascunho naquele momento).
+function rifaAdminDespublicar() {
+  _rifaSetConfigValor('publicado', false);
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
 // Grade pública — mostra o nome de quem reservou (pra identificar de quem é
 // cada número), mas NUNCA telefone nem link do comprovante. Esses dois só
 // saem pelas rotas admin (rifaAdminListarReservas/rifaAdminListarVendidos),
@@ -2162,7 +2223,14 @@ function rifaReservar(p) {
   var telefone = (p.telefone || '').toString().trim();
   var ehWhatsapp = !!p.ehWhatsapp;
   if (!numeros || !numeros.length) return { ok: false, erro: 'Nenhum número selecionado.' };
-  if (rifaGetConfig().vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
+  var cfgAtual = rifaGetConfig();
+  if (cfgAtual.vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
+  // reforça no backend o que a tela de "fora do ar" já impede na UI — sem
+  // isso, alguém que chamasse a API direto (sem passar pela tela) ainda
+  // conseguiria reservar um número de uma rifa despublicada
+  if (cfgAtual.publicado !== true && cfgAtual.publicado !== 'true') {
+    return { ok: false, erro: 'Essa rifa não está disponível no momento.' };
+  }
 
   var lock = LockService.getScriptLock();
   try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente em instantes.' }; }
@@ -2911,6 +2979,15 @@ function rifaAdminReiniciarCampanha(p) {
     // valor_numero, tempo_reserva_minutos, sorteio_percentual_gatilho, sorteio_metodo,
     // admin_email e contato_whatsapp ficam como estavam — são operacionais, não
     // mudam de campanha pra campanha; o admin edita de novo se quiser.
+
+    // tira a rifa do ar e apaga a versão publicada da campanha anterior —
+    // sem isso, o link continuaria mostrando o Pix/produto/história de quem
+    // já não existe mais até alguém lembrar de clicar em Publicar de novo
+    RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
+      _rifaSetConfigValor(chave + '__publicado', '');
+    });
+    _rifaSetConfigValor('publicado', false);
+    _rifaSetConfigValor('publicado_em', '');
 
     // abre uma subpasta NOVA no Drive pra essa campanha — os comprovantes da
     // campanha anterior ficam intocados na subpasta antiga, sem se misturar
