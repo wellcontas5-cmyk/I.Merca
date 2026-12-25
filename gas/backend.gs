@@ -2285,6 +2285,19 @@ function rifaReservar(p) {
   var telefone = (p.telefone || '').toString().trim();
   var ehWhatsapp = !!p.ehWhatsapp;
   if (!numeros || !numeros.length) return { ok: false, erro: 'Nenhum número selecionado.' };
+  // Validação de entrada que faltava (achado na varredura de 2026-12-25):
+  // diferente de rifaAdminPreencherComprovante (que já faz map(Number)+filter),
+  // esta função usava p.numeros direto, sem checar que cada item é um inteiro
+  // positivo válido. Alguém chamando a API direto (sem passar pela tela)
+  // podia mandar um número gigante/fracionário/string e a função tentava
+  // escrever numa linha da planilha calculada a partir disso — gerando linha
+  // fora do intervalo real de números da rifa (ou erro não tratado no Sheets).
+  if (numeros.length > 200) return { ok: false, erro: 'Selecione no máximo 200 números por vez.' };
+  for (var vi = 0; vi < numeros.length; vi++) {
+    if (!Number.isInteger(numeros[vi]) || numeros[vi] < 1) {
+      return { ok: false, erro: 'Número inválido na seleção.' };
+    }
+  }
   var cfgAtual = rifaGetConfig();
   if (cfgAtual.vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
   // reforça no backend o que a tela de "fora do ar" já impede na UI — sem
@@ -2955,7 +2968,7 @@ function rifaAdminSubirVideoSorteio(p) {
   }
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  try { lock.waitLock(30000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
   try {
     var bytes = Utilities.base64Decode(base64);
     var blob = Utilities.newBlob(bytes, mimeType, nomeArquivo);
