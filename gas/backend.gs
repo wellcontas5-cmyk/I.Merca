@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 3.1 — 2026-12-24
+// Versão 3.2 — 2026-12-24
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '3.1', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '3.2', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
@@ -2101,24 +2101,34 @@ function rifaGetConfigPublica() {
   return cfg;
 }
 
-// "Publicar": congela o rascunho atual (tudo que está no formulário de
-// conteúdo do admin agora, nesse exato momento) como a versão pública —
-// é só depois desse clique que qualquer edição vira visível pra quem acessa
-// o link. Também liga `publicado = true`, então se a rifa estava "fora do
-// ar" (ver rifaAdminDespublicar), publicar de novo já reabre o link.
+// Copia o rascunho atual (tudo que está salvo em cada chave de
+// RIFA_CHAVES_CONTEUDO agora, nesse exato momento) pra dentro das chaves
+// "__publicado" correspondentes — é o que faz uma edição virar visível pra
+// quem acessa o link. Função compartilhada entre o clique manual em
+// "Publicar" e o auto-republicar de rifaAdminAtualizarConfig (ver lá).
+function _rifaRepublicarConteudo() {
+  var draft = rifaGetConfig();
+  RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
+    _rifaSetConfigValor(chave + '__publicado', draft[chave] !== undefined ? draft[chave] : '');
+  });
+  var agora = new Date().toISOString();
+  _rifaSetConfigValor('publicado_em', agora);
+  return agora;
+}
+
+// "Publicar": além de republicar o rascunho atual, liga `publicado = true` —
+// é o botão que decide se o link fica no ar ou não. Só precisa ser clicado
+// manualmente na primeira vez (ou depois de "Tirar do ar"); edições de
+// conteúdo seguintes, com a rifa já publicada, se auto-republicam sozinhas
+// (ver rifaAdminAtualizarConfig) sem precisar passar de novo por aqui.
 function rifaAdminPublicarConteudo(p) {
   // publicar muda o que todo mundo vê no link — mesmo PIN que qualquer
   // outra ação que afeta todo mundo de uma vez (reiniciar campanha, apagar tudo)
   if (!_rifaPinConfere(p.pin)) {
     return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra publicar.' };
   }
-  var draft = rifaGetConfig();
-  RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
-    _rifaSetConfigValor(chave + '__publicado', draft[chave] !== undefined ? draft[chave] : '');
-  });
-  var agora = new Date().toISOString();
+  var agora = _rifaRepublicarConteudo();
   _rifaSetConfigValor('publicado', true);
-  _rifaSetConfigValor('publicado_em', agora);
   _rifaAtualizarBackupJson();
   return { ok: true, publicadoEm: agora };
 }
@@ -2952,6 +2962,15 @@ var RIFA_CHAVES_CONTEUDO = [
 // o admin edita tudo pelo painel, sem precisar abrir a planilha. Só grava as
 // chaves que vierem presentes em p (permite salvar um campo de cada vez ou
 // o formulário inteiro de uma vez).
+//
+// Se a rifa já está publicada, cada salvamento se auto-republica (copia o
+// rascunho pras chaves __publicado na hora) — sem isso, toda edição de
+// conteúdo exigia tirar do ar e publicar de novo só pra refletir uma troca
+// de preço, por exemplo, o que não fazia sentido pra quem já estava no ar.
+// "Publicar"/"Tirar do ar" continuam só controlando se o link está visível
+// ou não (ver rifaAdminPublicarConteudo/rifaAdminDespublicar); quando a rifa
+// está fora do ar de propósito, salvar continua só no rascunho, sem publicar
+// sozinho por trás — reabrir o link ainda exige o clique manual em Publicar.
 function rifaAdminAtualizarConfig(p) {
   var gravadas = [];
   RIFA_CHAVES_CONTEUDO.forEach(function (chave) {
@@ -2961,8 +2980,13 @@ function rifaAdminAtualizarConfig(p) {
     }
   });
   if (!gravadas.length) return { ok: false, erro: 'Nenhum campo enviado pra salvar.' };
+
+  var cfgAtual = rifaGetConfig();
+  var jaPublicado = cfgAtual.publicado === true || cfgAtual.publicado === 'true';
+  var publicadoEm = jaPublicado ? _rifaRepublicarConteudo() : null;
+
   _rifaAtualizarBackupJson();
-  return { ok: true, gravadas: gravadas };
+  return { ok: true, gravadas: gravadas, republicado: jaPublicado, publicadoEm: publicadoEm };
 }
 
 // Reaproveita o mesmo backend/planilha pra uma campanha nova do zero:
