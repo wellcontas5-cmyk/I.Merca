@@ -1998,7 +1998,9 @@ function _verificarPerfil(p, perfisPermitidos) {
 // PRÓPRIA (RIFA_SHEET_ID), separada da master do I.Merca — não toca nos
 // dados de nenhum cliente. Quando a rifa acabar, apagar:
 //   1. Este bloco inteiro (da linha "RIFA SOLIDÁRIA" até o fim do arquivo)
-//   2. As 4 chamadas "rifaX" e os 4 "case rifaAdminX" lá no _rotear
+//   2. Todas as chamadas "rifaX"/"rifaAdminX" e os respectivos "case" lá no
+//      _rotear (a lista cresceu bastante desde que este bloco foi criado —
+//      confira todas, não só as primeiras)
 //   3. A propriedade de script RIFA_SHEET_ID
 //   4. A planilha da rifa e a pasta "Rifa Solidária — Comprovantes" no Drive
 // ═══════════════════════════════════════════════════════════════
@@ -2338,8 +2340,19 @@ function rifaCancelarReservaPropria(p) {
   return resultado;
 }
 
+// Exige `p.codigos` (objeto { "numero": "codigo" }, um por número do lote,
+// já que números reservados em lotes/momentos diferentes têm codigos
+// diferentes — ver comentário de rifaReservar) batendo com
+// RIFA_COL_CODIGO_RESERVA de cada número — mesma trava de
+// rifaCancelarReservaPropria. Sem isso (achado na varredura de 2026-12-25),
+// o número reservado é público (visível na grade pra qualquer visitante):
+// qualquer pessoa poderia chamar esta ação pra um número de OUTRA pessoa só
+// sabendo o número, sobrescrevendo nome/telefone/comprovante dela com dados
+// falsos — sem precisar do código salvo no localStorage de quem reservou de
+// verdade.
 function rifaEnviarComprovante(p) {
   var numeros = p.numeros;
+  var codigos = p.codigos || {};
   var nome = (p.nome || '').toString().trim();
   var telefone = (p.telefone || '').toString().trim();
   // a reserva agora pode acontecer sem nome/telefone/WhatsApp (preenchidos só
@@ -2377,6 +2390,15 @@ function rifaEnviarComprovante(p) {
       var linha = _rifaLinhaDoNumero(numeros[i]);
       var status = aba.getRange(linha, RIFA_COL_STATUS).getValue();
       if (status !== 'reservado' && status !== 'aguardando_confirmacao') {
+        resultado = { ok: false, erro: 'Número ' + numeros[i] + ' não está mais reservado para você. Reserve novamente.' };
+        break;
+      }
+      // confere o código de posse deste número específico — ver comentário
+      // acima da função. Mensagem genérica (não diz "código errado") pra não
+      // dar dica a quem está tentando adivinhar/forçar o código de outra pessoa.
+      var codigoEsperado = aba.getRange(linha, RIFA_COL_CODIGO_RESERVA).getValue();
+      var codigoRecebido = (codigos[numeros[i]] || '').toString().trim();
+      if (!codigoRecebido || codigoEsperado !== codigoRecebido) {
         resultado = { ok: false, erro: 'Número ' + numeros[i] + ' não está mais reservado para você. Reserve novamente.' };
         break;
       }
@@ -3160,6 +3182,7 @@ function _rifaConfigPadrao(totalNumeros) {
     ['sogro_nome', ''],
     ['sogro_foto_url', ''],
     ['sogro_historia', ''],
+    ['contato_nome', ''],
     ['contato_whatsapp', ''],
     ['vencedor_numero', ''],
     ['vencedor_nome', ''],
