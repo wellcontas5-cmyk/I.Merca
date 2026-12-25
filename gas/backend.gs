@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 3.3 — 2026-12-24
+// Versão 3.4 — 2026-12-25
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -2495,6 +2495,31 @@ function rifaCriarGatilhoLiberacao() {
     if (gatilhos[i].getHandlerFunction() === 'rifaLiberarExpiradas') ScriptApp.deleteTrigger(gatilhos[i]);
   }
   ScriptApp.newTrigger('rifaLiberarExpiradas').timeBased().everyMinutes(5).create();
+}
+
+// Gatilho "rifaLiberarExpiradas" acumula taxa de erro com o tempo (visto no
+// painel de Acionadores do Apps Script, 2026-12-24) — comum em gatilho de
+// alta frequência (a cada 5 min) que roda por muitos dias seguidos. Se a
+// taxa de erro subir demais, o Apps Script desativa o gatilho sozinho e
+// reservas expiradas param de ser liberadas, em silêncio, sem avisar
+// ninguém. Em vez de depender de alguém notar e recriar manualmente, este
+// gatilho roda de hora em hora e simplesmente chama `rifaCriarGatilhoLiberacao`
+// de novo — apaga o gatilho antigo (com toda sua taxa de erro acumulada) e
+// cria um novo do zero, zerando a taxa. Autocorretivo: nunca deixa o
+// gatilho de liberação viver tempo suficiente pra acumular erro a ponto de
+// ser desativado.
+function rifaCriarGatilhoRenovacaoLiberacao() {
+  var gatilhos = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < gatilhos.length; i++) {
+    if (gatilhos[i].getHandlerFunction() === 'rifaRenovarGatilhoLiberacao') ScriptApp.deleteTrigger(gatilhos[i]);
+  }
+  ScriptApp.newTrigger('rifaRenovarGatilhoLiberacao').timeBased().everyHours(1).create();
+}
+
+// Handler chamado pelo gatilho de hora em hora criado acima — só recria o
+// gatilho de liberação de expiradas, zerando a taxa de erro dele.
+function rifaRenovarGatilhoLiberacao() {
+  rifaCriarGatilhoLiberacao();
 }
 
 function rifaAdminListarReservas() {
