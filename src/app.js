@@ -418,8 +418,18 @@
         erroEl.style.display = 'block';
       }
     } catch (_) {
-      // sem conexão — mostrar painel direto (admin resolvendo problema)
-      _abrirPainelConfigLogin();
+      // Bypass de PIN só quando o aparelho está REALMENTE offline (navigator.onLine
+      // === false) — "admin resolvendo problema" sem internet nenhuma. Qualquer
+      // outra falha de rede (timeout, CORS, servidor fora do ar com internet
+      // presente) cai aqui também antes dessa checagem existir, e abria o painel
+      // sem validar o PIN — bastava derrubar/atrasar a requisição pra pular a
+      // verificação. Corrigido em 2026-12-25.
+      if (!navigator.onLine) {
+        _abrirPainelConfigLogin();
+      } else {
+        erroEl.textContent = 'Não foi possível verificar o PIN agora. Tente de novo.';
+        erroEl.style.display = 'block';
+      }
     }
     btn.disabled = false; btn.textContent = 'OK';
   });
@@ -640,7 +650,7 @@
         motivo: motivo
       });
       if (r.ok) {
-        fecharModal('modal-mov-caixa');
+        App.fecharModal('modal-mov-caixa');
         mostrarToast(_movTipoAtual === 'sangria' ? '↓ Sangria registrada' : '↑ Suprimento registrado');
         carregarDashboard();
       } else {
@@ -1424,7 +1434,7 @@
         operadorId: estado.usuario.id
       });
       if (r.ok) {
-        fecharModal('modal-cancelar-venda');
+        App.fecharModal('modal-cancelar-venda');
         mostrarToast('🚫 Venda cancelada');
         // recarregar lista com as mesmas datas
         var di = document.getElementById('rel-data-inicio').value;
@@ -1552,7 +1562,7 @@
         operadorId: estado.usuario.id
       });
       if (r.ok) {
-        fecharModal('modal-perda');
+        App.fecharModal('modal-perda');
         mostrarToast('📉 Perda registrada');
         if (estado.telaAtual === 'estoque') carregarEstoque();
         if (estado.telaAtual === 'rodizio') carregarRodizio();
@@ -1671,7 +1681,7 @@
         html += '<tr>' +
           '<td><strong>' + esc(u.nome) + '</strong></td>' +
           '<td>' + esc(u.email) + '</td>' +
-          '<td><span class="badge-perfil badge-' + u.perfil + '">' + u.perfil + '</span></td>' +
+          '<td><span class="badge-perfil badge-' + esc(u.perfil) + '">' + esc(u.perfil) + '</span></td>' +
           '<td>' + (u.ativo ? '✅ Ativo' : '⛔ Inativo') + '</td>' +
           '<td><button class="btn-secundario btn-sm btn-editar-usr" data-id="' + esc(u.id) + '">Editar</button></td>' +
           '</tr>';
@@ -2023,10 +2033,10 @@
       return '<tr><td>'+(i+1)+'</td><td>'+h+'</td><td>'+fmtMoeda(v.total)+'</td><td>'+(v.formaPagamento||'—')+'</td></tr>';
     }).join('');
     var topLinhas = top.map(function(p,i){
-      return '<tr><td>'+(i+1)+'</td><td>'+p.nome+'</td><td>'+p.qtd+'x</td><td>'+fmtMoeda(p.total)+'</td></tr>';
+      return '<tr><td>'+(i+1)+'</td><td>'+esc(p.nome)+'</td><td>'+p.qtd+'x</td><td>'+fmtMoeda(p.total)+'</td></tr>';
     }).join('');
-    var nomeLoja = estado.nomeLoja || 'I.Merca';
-    var operador = estado.usuario ? estado.usuario.nome : '—';
+    var nomeLoja = esc(estado.nomeLoja || 'I.Merca');
+    var operador = esc(estado.usuario ? estado.usuario.nome : '—');
     return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Fechamento '+fmtData(data)+'</title>'
       +'<style>body{font-family:sans-serif;background:#0a0f0d;color:#d4e8d8;padding:20px;}'
       +'h1,h2{color:#2ea851;}table{width:100%;border-collapse:collapse;margin-bottom:20px;}'

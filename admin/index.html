@@ -263,7 +263,7 @@
         <div class="modal-corpo">
           <p style="font-size:13px;color:var(--texto2);margin-bottom:12px">
             Este PIN protege o botão "Configurar servidor" na tela de login de cada cliente.<br>
-            Padrão inicial: <strong>1234</strong>. Mude para algo só você sabe.
+            Padrão inicial: <strong>1234</strong>. Mude para algo que só você sabe.
           </p>
           <div class="campo">
             <label>Novo PIN (mínimo 4 dígitos)</label>
@@ -404,6 +404,12 @@
   function moeda(v) { return 'R$ ' + parseFloat(v||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
   function dataFmt(s) { if (!s) return '—'; var d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString('pt-BR'); }
   function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  // Pra interpolar valor dentro de onclick="...('X')" — além do escape de
+  // entidades HTML do esc(), escapa aspas simples/barra invertida pra não
+  // permitir que o valor feche a string JS do handler (ex.: nome de loja com
+  // aspas simples digitado no cadastro quebrava pra fora do onclick e
+  // executava JS arbitrário — stored XSS corrigido em 2026-12-25).
+  function escJsAttr(s) { return esc(s).replace(/\\/g, '\\\\').replace(/'/g, '\\x27'); }
 
   function diasAteVencimento(dataVenc) {
     if (!dataVenc) return null;
@@ -515,7 +521,10 @@
         var dias = diasAteVencimento(c.dataVencimento);
         if (c.status === 'ativo' && dias !== null && dias < 0) inadimp++;
         if (c.status === 'ativo' && dias !== null && dias >= 0 && dias <= 7) vencendo++;
-        if (c.status === 'bloqueado' || (c.status === 'ativo' && dias !== null && dias < 7)) atencao.push(c);
+        // <= 7, não < 7 — senão um cliente vencendo em exatamente 7 dias conta
+        // no tile "Vencendo em 7d" mas sumia da tabela "precisa de atenção"
+        // logo abaixo (bug real: os dois limiares precisam bater).
+        if (c.status === 'bloqueado' || (c.status === 'ativo' && dias !== null && dias <= 7)) atencao.push(c);
       });
       document.getElementById('d-inadimp').textContent  = inadimp;
       document.getElementById('d-vencendo').textContent = vencendo;
@@ -533,7 +542,7 @@
         '<td>' + esc(c.plano) + '</td>' +
         '<td>' + dataFmt(c.dataVencimento) + '</td>' +
         '<td>' + badgeStatus(c.status, dias) + '</td>' +
-        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + c.id + '\')">Ver</button></td>' +
+        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + escJsAttr(c.id) + '\')">Ver</button></td>' +
       '</tr>';
     }).join('');
   }
@@ -573,7 +582,7 @@
         '<td>' + badgeStatus(c.status, dias) + '</td>' +
         '<td>' + dataFmt(c.dataVencimento) + '</td>' +
         '<td>' + dataFmt(c.criadoEm) + '</td>' +
-        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + c.id + '\')">Ver</button></td>' +
+        '<td><button class="btn-sm" onclick="abrirDetalhe(\'' + escJsAttr(c.id) + '\')">Ver</button></td>' +
       '</tr>';
     }).join('');
   }
@@ -623,12 +632,12 @@
       '</div></div>' +
       '<div class="btn-row" style="margin-top:8px">' +
         '<button class="btn btn-secundario" onclick="fecharModal(\'modal-detalhe\')">Cancelar</button>' +
-        '<button class="btn btn-azul" onclick="abrirPagamentoParaCliente(\'' + c.id + '\')">💰 Registrar pagamento</button>' +
-        '<button class="btn btn-primario" onclick="salvarDetalhe(\'' + c.id + '\')">Salvar</button>' +
+        '<button class="btn btn-azul" onclick="abrirPagamentoParaCliente(\'' + escJsAttr(c.id) + '\')">💰 Registrar pagamento</button>' +
+        '<button class="btn btn-primario" onclick="salvarDetalhe(\'' + escJsAttr(c.id) + '\')">Salvar</button>' +
       '</div>' +
       '<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--borda)">' +
         '<button class="btn" style="background:#fef2f2;color:var(--vermelho);border:1px solid #fecaca;width:100%;font-size:12px" ' +
-          'onclick="deletarCliente(\'' + c.id + '\',\'' + esc(c.nomeLoja) + '\')">🗑️ Deletar cliente e todos os dados</button>' +
+          'onclick="deletarCliente(\'' + escJsAttr(c.id) + '\',\'' + escJsAttr(c.nomeLoja) + '\')">🗑️ Deletar cliente e todos os dados</button>' +
       '</div>' +
       '<div id="det-erro" class="erro-inline oculto" style="margin-top:8px"></div>';
 

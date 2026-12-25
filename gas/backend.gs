@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '3.3', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '3.4', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
@@ -64,6 +64,7 @@ function _rotear(p) {
       if (p.adminToken !== ADMIN_TOKEN) return { ok: false, erro: 'Token admin inválido.' };
       switch (acao) {
         case 'rifaAdminListarReservas':     return rifaAdminListarReservas();
+        case 'rifaAdminPreencherComprovante': return rifaAdminPreencherComprovante(p);
         case 'rifaAdminConfirmarPagamento': return rifaAdminConfirmarPagamento(p);
         case 'rifaAdminCancelarReserva':    return rifaAdminCancelarReserva(p);
         case 'rifaAdminListarVendidos':     return rifaAdminListarVendidos();
@@ -72,6 +73,7 @@ function _rotear(p) {
         case 'rifaAdminReverterConfirmacao': return rifaAdminReverterConfirmacao(p);
         case 'rifaAdminDefinirVencedor':    return rifaAdminDefinirVencedor(p);
         case 'rifaAdminDefinirMensagemVencedor': return rifaAdminDefinirMensagemVencedor(p);
+        case 'rifaAdminDefinirMensagemAviso': return rifaAdminDefinirMensagemAviso(p);
         case 'rifaAdminDefinirVideoSorteio': return rifaAdminDefinirVideoSorteio(p);
         case 'rifaAdminSubirVideoSorteio':  return rifaAdminSubirVideoSorteio(p);
         case 'rifaAdminRegistrarSorteio':   return rifaAdminRegistrarSorteio(p);
@@ -121,7 +123,7 @@ function _rotear(p) {
     if (diasAtraso > 30) return { ok: false, bloqueado: true, diasAtraso: diasAtraso, erro: 'Conta suspensa por inadimplência ('+diasAtraso+'d). Regularize pelo suporte I.Merca.' };
     var acoesEscrita = ['registrarVenda','salvarProduto','apagarProduto','salvarUsuario','atualizarConfig','registrarRecebimento','registrarMovCaixa','cancelarVenda','registrarPerda','salvarCliente','receberFiado','registrarInventario','importarProdutos'];
     if (diasAtraso >= 16 && acoesEscrita.indexOf(acao) >= 0) {
-      return { ok: false, somenteLeituira: true, diasAtraso: diasAtraso, erro: 'Conta em modo leitura por atraso. Regularize para continuar registrando.' };
+      return { ok: false, somenteLeitura: true, diasAtraso: diasAtraso, erro: 'Conta em modo leitura por atraso. Regularize para continuar registrando.' };
     }
 
     var ss = SpreadsheetApp.openById(cliente.sheetId);
@@ -614,65 +616,80 @@ function registrarVenda(p, ss) {
   _verificarPerfil(p, ['admin','gerente','caixa']);
   _exigir(p, ['caixaId','operadorId','itens','total','formaPagamento']);
   if (!p.itens || !p.itens.length) return { ok: false, erro: 'Venda sem itens.' };
-  var id = Utilities.getUuid();
-  var agora = new Date().toISOString();
-  _aba(ss,'Sales').appendRow([id, p.caixaId, p.operadorId, p.operadorNome||'', agora,
-    parseFloat(p.total), parseFloat(p.desconto)||0, p.formaPagamento,
-    JSON.stringify(p.pagamentos||{}), 'concluida', p.deviceId||'']);
-  var abaItens = _aba(ss,'SaleItems');
-  var abaProd  = _aba(ss,'Products');
-  var linhasProd = abaProd.getDataRange().getValues();
-  for (var j = 0; j < p.itens.length; j++) {
-    var item = p.itens[j];
-    abaItens.appendRow([id, item.produtoId, item.codigoBarras||'', item.nome,
-      parseFloat(item.qtd), parseFloat(item.precoUnitario), parseFloat(item.total)]);
-    for (var k = 1; k < linhasProd.length; k++) {
-      if (linhasProd[k][0] === item.produtoId) {
-        var novoEst = (parseFloat(linhasProd[k][7])||0) - parseFloat(item.qtd);
-        abaProd.getRange(k+1, 8).setValue(novoEst);
-        linhasProd[k][7] = novoEst;
-        break;
+  // LockService: duas vendas simultâneas no mesmo produto fariam leitura+escrita
+  // de estoque pisarem uma na outra (lê 10, outra também lê 10 antes da primeira
+  // gravar 8, a segunda grava 8 de novo em vez de 6 — uma baixa de estoque some).
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+  try {
+    var id = Utilities.getUuid();
+    var agora = new Date().toISOString();
+    _aba(ss,'Sales').appendRow([id, p.caixaId, p.operadorId, p.operadorNome||'', agora,
+      parseFloat(p.total), parseFloat(p.desconto)||0, p.formaPagamento,
+      JSON.stringify(p.pagamentos||{}), 'concluida', p.deviceId||'']);
+    var abaItens = _aba(ss,'SaleItems');
+    var abaProd  = _aba(ss,'Products');
+    var linhasProd = abaProd.getDataRange().getValues();
+    for (var j = 0; j < p.itens.length; j++) {
+      var item = p.itens[j];
+      abaItens.appendRow([id, item.produtoId, item.codigoBarras||'', item.nome,
+        parseFloat(item.qtd), parseFloat(item.precoUnitario), parseFloat(item.total)]);
+      for (var k = 1; k < linhasProd.length; k++) {
+        if (linhasProd[k][0] === item.produtoId) {
+          var novoEst = (parseFloat(linhasProd[k][7])||0) - parseFloat(item.qtd);
+          abaProd.getRange(k+1, 8).setValue(novoEst);
+          linhasProd[k][7] = novoEst;
+          break;
+        }
       }
     }
-  }
-  _registrarMovimentacao(p.itens, id, p.operadorId, ss);
-  // FIFO: deduzir dos lotes (retrocompatível — só se a aba Lotes existir)
-  var abaLotes = ss.getSheetByName('Lotes');
-  if (abaLotes) {
-    var linhasLotes = abaLotes.getDataRange().getValues();
-    for (var fi = 0; fi < p.itens.length; fi++) {
-      _fifoDeductLotes(p.itens[fi].produtoId, p.itens[fi].qtd, abaLotes, linhasLotes);
+    _registrarMovimentacao(p.itens, id, p.operadorId, ss);
+    // FIFO: deduzir dos lotes (retrocompatível — só se a aba Lotes existir)
+    var abaLotes = ss.getSheetByName('Lotes');
+    if (abaLotes) {
+      var linhasLotes = abaLotes.getDataRange().getValues();
+      for (var fi = 0; fi < p.itens.length; fi++) {
+        _fifoDeductLotes(p.itens[fi].produtoId, p.itens[fi].qtd, abaLotes, linhasLotes);
+      }
     }
+    // fiado: atualiza saldo devedor do cliente
+    if (p.formaPagamento === 'fiado' && p.clienteId) {
+      _atualizarSaldoCliente(ss, p.clienteId, parseFloat(p.total));
+    }
+    return { ok: true, vendaId: id, horario: agora };
+  } finally {
+    lock.releaseLock();
   }
-  // fiado: atualiza saldo devedor do cliente
-  if (p.formaPagamento === 'fiado' && p.clienteId) {
-    _atualizarSaldoCliente(ss, p.clienteId, parseFloat(p.total));
-  }
-  return { ok: true, vendaId: id, horario: agora };
 }
 
 function cancelarVenda(p, ss) {
   _verificarPerfil(p, ['admin','gerente']);
   _exigir(p, ['vendaId']);
-  var aba = _aba(ss,'Sales');
-  var linhas = aba.getDataRange().getValues();
-  for (var i = 1; i < linhas.length; i++) {
-    if (linhas[i][0] === p.vendaId) {
-      if (linhas[i][9] === 'cancelada') return { ok: false, erro: 'Venda já cancelada.' };
-      aba.getRange(i+1, 10).setValue('cancelada');
-      _reverterEstoque(_getItensDaVenda(p.vendaId, ss), ss);
-      // auditoria: registrar cancelamento com motivo no StockMovements
-      var motivo = p.motivo || 'Sem motivo informado';
-      var canceladoPor = p.operadorId || '';
-      _aba(ss,'StockMovements').appendRow([
-        Utilities.getUuid(), '', 'cancelamento_venda', 0,
-        'Venda ' + p.vendaId + ' cancelada. Motivo: ' + motivo,
-        canceladoPor, new Date().toISOString()
-      ]);
-      return { ok: true };
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+  try {
+    var aba = _aba(ss,'Sales');
+    var linhas = aba.getDataRange().getValues();
+    for (var i = 1; i < linhas.length; i++) {
+      if (linhas[i][0] === p.vendaId) {
+        if (linhas[i][9] === 'cancelada') return { ok: false, erro: 'Venda já cancelada.' };
+        aba.getRange(i+1, 10).setValue('cancelada');
+        _reverterEstoque(_getItensDaVenda(p.vendaId, ss), ss);
+        // auditoria: registrar cancelamento com motivo no StockMovements
+        var motivo = p.motivo || 'Sem motivo informado';
+        var canceladoPor = p.operadorId || '';
+        _aba(ss,'StockMovements').appendRow([
+          Utilities.getUuid(), '', 'cancelamento_venda', 0,
+          'Venda ' + p.vendaId + ' cancelada. Motivo: ' + motivo,
+          canceladoPor, new Date().toISOString()
+        ]);
+        return { ok: true };
+      }
     }
+    return { ok: false, erro: 'Venda não encontrada.' };
+  } finally {
+    lock.releaseLock();
   }
-  return { ok: false, erro: 'Venda não encontrada.' };
 }
 
 function _getItensDaVenda(vendaId, ss) {
@@ -776,36 +793,42 @@ function registrarPerda(p, ss) {
   _exigir(p, ['produtoId','quantidade','motivo']);
   var qtd = parseFloat(p.quantidade);
   if (qtd <= 0) throw new Error('Quantidade deve ser maior que zero.');
-  // deduz do estoque do produto
-  var abaProd = _aba(ss, 'Products');
-  var linhasProd = abaProd.getDataRange().getValues();
-  var encontrado = false;
-  for (var i = 1; i < linhasProd.length; i++) {
-    if (linhasProd[i][0] !== p.produtoId) continue;
-    var novoEstoque = Math.max(0, (parseFloat(linhasProd[i][7]) || 0) - qtd);
-    abaProd.getRange(i + 1, 8).setValue(novoEstoque);
-    encontrado = true;
-    break;
-  }
-  if (!encontrado) return { ok: false, erro: 'Produto não encontrado.' };
-  // deduz do lote específico se informado
-  if (p.loteId) {
-    var abaLotes = _abaOuCriar(ss, 'Lotes', LOTES_COLS);
-    var linhasLotes = abaLotes.getDataRange().getValues();
-    for (var j = 1; j < linhasLotes.length; j++) {
-      if (linhasLotes[j][0] !== p.loteId) continue;
-      var novaQtdLote = Math.max(0, (parseFloat(linhasLotes[j][5]) || 0) - qtd);
-      abaLotes.getRange(j + 1, 6).setValue(novaQtdLote);
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+  try {
+    // deduz do estoque do produto
+    var abaProd = _aba(ss, 'Products');
+    var linhasProd = abaProd.getDataRange().getValues();
+    var encontrado = false;
+    for (var i = 1; i < linhasProd.length; i++) {
+      if (linhasProd[i][0] !== p.produtoId) continue;
+      var novoEstoque = Math.max(0, (parseFloat(linhasProd[i][7]) || 0) - qtd);
+      abaProd.getRange(i + 1, 8).setValue(novoEstoque);
+      encontrado = true;
       break;
     }
+    if (!encontrado) return { ok: false, erro: 'Produto não encontrado.' };
+    // deduz do lote específico se informado
+    if (p.loteId) {
+      var abaLotes = _abaOuCriar(ss, 'Lotes', LOTES_COLS);
+      var linhasLotes = abaLotes.getDataRange().getValues();
+      for (var j = 1; j < linhasLotes.length; j++) {
+        if (linhasLotes[j][0] !== p.loteId) continue;
+        var novaQtdLote = Math.max(0, (parseFloat(linhasLotes[j][5]) || 0) - qtd);
+        abaLotes.getRange(j + 1, 6).setValue(novaQtdLote);
+        break;
+      }
+    }
+    // auditoria em StockMovements
+    _aba(ss, 'StockMovements').appendRow([
+      Utilities.getUuid(), p.produtoId, 'perda', -qtd,
+      'Perda registrada. Motivo: ' + p.motivo + (p.loteId ? '. Lote: ' + p.loteId : ''),
+      p.operadorId || '', new Date().toISOString()
+    ]);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
   }
-  // auditoria em StockMovements
-  _aba(ss, 'StockMovements').appendRow([
-    Utilities.getUuid(), p.produtoId, 'perda', -qtd,
-    'Perda registrada. Motivo: ' + p.motivo + (p.loteId ? '. Lote: ' + p.loteId : ''),
-    p.operadorId || '', new Date().toISOString()
-  ]);
-  return { ok: true };
 }
 
 function getCurvaABC(p, ss) {
@@ -891,42 +914,48 @@ function registrarRecebimento(p, ss) {
   _verificarPerfil(p, ['admin','gerente','repositor']);
   _exigir(p, ['itens','operadorId','operadorNome']);
   if (!p.itens || !p.itens.length) return { ok: false, erro: 'Recebimento sem itens.' };
-  var id    = Utilities.getUuid();
-  var agora = new Date().toISOString();
-  var abaRec   = _abaOuCriar(ss, 'Recebimentos',     RECEBIMENTOS_COLS);
-  var abaItems = _abaOuCriar(ss, 'RecebimentoItens',  RECEBIMENTO_ITENS_COLS);
-  var abaLotes = _abaOuCriar(ss, 'Lotes',             LOTES_COLS);
-  var abaProd  = _aba(ss, 'Products');
-  var abaMov   = _aba(ss, 'StockMovements');
-  var linhasProd = abaProd.getDataRange().getValues();
-  abaRec.appendRow([id, agora, p.operadorId, p.operadorNome||'', p.fornecedor||'', p.notaFiscal||'', p.itens.length, agora]);
-  for (var j = 0; j < p.itens.length; j++) {
-    var item = p.itens[j];
-    var loteId = Utilities.getUuid();
-    var qtd    = parseFloat(item.quantidade) || 0;
-    abaLotes.appendRow([loteId, item.produtoId, item.codigoBarras||'',
-      item.loteNumero||'', item.dataValidade||'', qtd, agora,
-      p.fornecedor||'', p.notaFiscal||'', agora]);
-    abaItems.appendRow([Utilities.getUuid(), id, item.produtoId, item.produtoNome||'',
-      qtd, parseFloat(item.precoCusto)||0, item.loteNumero||'', item.dataValidade||'', agora]);
-    // atualizar estoque no Products
-    for (var k = 1; k < linhasProd.length; k++) {
-      if (linhasProd[k][0] === item.produtoId) {
-        var novoEst = (parseFloat(linhasProd[k][7])||0) + qtd;
-        abaProd.getRange(k+1, 8).setValue(novoEst);
-        linhasProd[k][7] = novoEst;
-        // atualizar precoCusto se informado
-        if (item.precoCusto) {
-          abaProd.getRange(k+1, 6).setValue(parseFloat(item.precoCusto));
-          linhasProd[k][5] = parseFloat(item.precoCusto);
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+  try {
+    var id    = Utilities.getUuid();
+    var agora = new Date().toISOString();
+    var abaRec   = _abaOuCriar(ss, 'Recebimentos',     RECEBIMENTOS_COLS);
+    var abaItems = _abaOuCriar(ss, 'RecebimentoItens',  RECEBIMENTO_ITENS_COLS);
+    var abaLotes = _abaOuCriar(ss, 'Lotes',             LOTES_COLS);
+    var abaProd  = _aba(ss, 'Products');
+    var abaMov   = _aba(ss, 'StockMovements');
+    var linhasProd = abaProd.getDataRange().getValues();
+    abaRec.appendRow([id, agora, p.operadorId, p.operadorNome||'', p.fornecedor||'', p.notaFiscal||'', p.itens.length, agora]);
+    for (var j = 0; j < p.itens.length; j++) {
+      var item = p.itens[j];
+      var loteId = Utilities.getUuid();
+      var qtd    = parseFloat(item.quantidade) || 0;
+      abaLotes.appendRow([loteId, item.produtoId, item.codigoBarras||'',
+        item.loteNumero||'', item.dataValidade||'', qtd, agora,
+        p.fornecedor||'', p.notaFiscal||'', agora]);
+      abaItems.appendRow([Utilities.getUuid(), id, item.produtoId, item.produtoNome||'',
+        qtd, parseFloat(item.precoCusto)||0, item.loteNumero||'', item.dataValidade||'', agora]);
+      // atualizar estoque no Products
+      for (var k = 1; k < linhasProd.length; k++) {
+        if (linhasProd[k][0] === item.produtoId) {
+          var novoEst = (parseFloat(linhasProd[k][7])||0) + qtd;
+          abaProd.getRange(k+1, 8).setValue(novoEst);
+          linhasProd[k][7] = novoEst;
+          // atualizar precoCusto se informado
+          if (item.precoCusto) {
+            abaProd.getRange(k+1, 6).setValue(parseFloat(item.precoCusto));
+            linhasProd[k][5] = parseFloat(item.precoCusto);
+          }
+          break;
         }
-        break;
       }
+      abaMov.appendRow([Utilities.getUuid(), item.produtoId, 'entrada_recebimento',
+        qtd, 'Recebimento '+id+(p.notaFiscal ? ' NF:'+p.notaFiscal : ''), p.operadorId, agora]);
     }
-    abaMov.appendRow([Utilities.getUuid(), item.produtoId, 'entrada_recebimento',
-      qtd, 'Recebimento '+id+(p.notaFiscal ? ' NF:'+p.notaFiscal : ''), p.operadorId, agora]);
+    return { ok: true, recebimentoId: id };
+  } finally {
+    lock.releaseLock();
   }
-  return { ok: true, recebimentoId: id };
 }
 
 function getLotes(p, ss) {
@@ -1398,32 +1427,38 @@ function registrarInventario(p, ss) {
   _verificarPerfil(p, ['admin','gerente']);
   _exigir(p, ['itens']);
   if (!p.itens || !p.itens.length) return { ok: false, erro: 'Nenhum item informado.' };
-  var abaProd = _aba(ss, 'Products');
-  var linhasProd = abaProd.getDataRange().getValues();
-  var abaMov = _aba(ss, 'StockMovements');
-  var agora = new Date().toISOString();
-  var ajustados = 0;
-  for (var j = 0; j < p.itens.length; j++) {
-    var item = p.itens[j];
-    var qtdFisica = parseFloat(item.contagem !== undefined ? item.contagem : item.qtdFisica);
-    if (isNaN(qtdFisica) || qtdFisica < 0) continue;
-    for (var k = 1; k < linhasProd.length; k++) {
-      if (linhasProd[k][0] === item.produtoId) {
-        var estoqueAtual = parseFloat(linhasProd[k][7]) || 0;
-        var diferenca = qtdFisica - estoqueAtual;
-        if (diferenca === 0) break;
-        abaProd.getRange(k+1, 8).setValue(qtdFisica);
-        linhasProd[k][7] = qtdFisica;
-        abaMov.appendRow([Utilities.getUuid(), item.produtoId,
-          diferenca > 0 ? 'ajuste_positivo' : 'ajuste_negativo',
-          Math.abs(diferenca), 'Inventário: ' + estoqueAtual + ' → ' + qtdFisica,
-          p.operadorId || '', agora]);
-        ajustados++;
-        break;
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+  try {
+    var abaProd = _aba(ss, 'Products');
+    var linhasProd = abaProd.getDataRange().getValues();
+    var abaMov = _aba(ss, 'StockMovements');
+    var agora = new Date().toISOString();
+    var ajustados = 0;
+    for (var j = 0; j < p.itens.length; j++) {
+      var item = p.itens[j];
+      var qtdFisica = parseFloat(item.contagem !== undefined ? item.contagem : item.qtdFisica);
+      if (isNaN(qtdFisica) || qtdFisica < 0) continue;
+      for (var k = 1; k < linhasProd.length; k++) {
+        if (linhasProd[k][0] === item.produtoId) {
+          var estoqueAtual = parseFloat(linhasProd[k][7]) || 0;
+          var diferenca = qtdFisica - estoqueAtual;
+          if (diferenca === 0) break;
+          abaProd.getRange(k+1, 8).setValue(qtdFisica);
+          linhasProd[k][7] = qtdFisica;
+          abaMov.appendRow([Utilities.getUuid(), item.produtoId,
+            diferenca > 0 ? 'ajuste_positivo' : 'ajuste_negativo',
+            Math.abs(diferenca), 'Inventário: ' + estoqueAtual + ' → ' + qtdFisica,
+            p.operadorId || '', agora]);
+          ajustados++;
+          break;
+        }
       }
     }
+    return { ok: true, ajustados: ajustados };
+  } finally {
+    lock.releaseLock();
   }
-  return { ok: true, ajustados: ajustados };
 }
 
 // ─────────────────────────────────────────
@@ -1623,18 +1658,22 @@ function fecharDia(p, ss, cliente) {
   var cfg       = _getConfigMap(ss);
 
   // calcular totais
+  // pagamentos é gravado como OBJETO {dinheiro,cartao,pix} em registrarVenda
+  // (nunca como array) — mesmo formato que _calcularTotaisCaixa já lê.
   var totais = { vendas: 0, dinheiro: 0, cartao: 0, pix: 0 };
   vendas.forEach(function(v) {
     if (v.status === 'cancelada') return;
-    totais.vendas += parseFloat(v.total) || 0;
+    var valorVenda = parseFloat(v.total) || 0;
+    totais.vendas += valorVenda;
+    var forma = v.formaPagamento;
+    if (forma === 'dinheiro') { totais.dinheiro += valorVenda; return; }
+    if (forma === 'cartao' || forma === 'cartao_credito' || forma === 'cartao_debito') { totais.cartao += valorVenda; return; }
+    if (forma === 'pix') { totais.pix += valorVenda; return; }
     try {
-      var pags = typeof v.pagamentos === 'string' ? JSON.parse(v.pagamentos) : (v.pagamentos || []);
-      pags.forEach(function(pg) {
-        var val = parseFloat(pg.valor) || 0;
-        if (pg.forma === 'dinheiro') totais.dinheiro += val;
-        else if (pg.forma === 'cartao_credito' || pg.forma === 'cartao_debito') totais.cartao += val;
-        else if (pg.forma === 'pix') totais.pix += val;
-      });
+      var pg = typeof v.pagamentos === 'string' ? JSON.parse(v.pagamentos) : (v.pagamentos || {});
+      totais.dinheiro += parseFloat(pg.dinheiro) || 0;
+      totais.cartao   += parseFloat(pg.cartao)   || 0;
+      totais.pix      += parseFloat(pg.pix)      || 0;
     } catch(_) {}
   });
 
@@ -2373,9 +2412,10 @@ function rifaEnviarComprovante(p) {
   if (!telefone) return { ok: false, erro: 'Informe seu telefone de contato.' };
   if (!base64) return { ok: false, erro: 'Comprovante não recebido.' };
   // o navegador já filtra, mas não confia só nisso — alguém pode chamar a
-  // API direto. Só imagem é aceita (nunca vídeo/áudio/PDF por engano).
-  if (mimeType.indexOf('image/') !== 0) {
-    return { ok: false, erro: 'Só é possível enviar imagem como comprovante (recebido: ' + mimeType + ').' };
+  // API direto. Imagem ou PDF (o app do banco às vezes só oferece salvar o
+  // comprovante como PDF) — nunca vídeo/áudio por engano.
+  if (mimeType.indexOf('image/') !== 0 && mimeType !== 'application/pdf') {
+    return { ok: false, erro: 'Só é possível enviar imagem ou PDF como comprovante (recebido: ' + mimeType + ').' };
   }
   if (rifaGetConfig().vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
 
@@ -2431,6 +2471,78 @@ function rifaEnviarComprovante(p) {
   }
   if (resultado.ok) _rifaAtualizarBackupJson();
   return resultado;
+}
+
+// Admin preenche nome/telefone/comprovante por conta do comprador — pra
+// quando a pessoa manda o comprovante direto pro admin (WhatsApp, etc.) em
+// vez de completar sozinha no site, por dificuldade com o próprio aparelho.
+// Pedido em 2026-12-25. Diferente de rifaEnviarComprovante: não exige o
+// código de posse de nenhum número (o adminToken já autentica quem está
+// chamando). Aceita vários números de uma vez (`p.numeros`, mesma compra —
+// mesmo nome/telefone/comprovante pra todos; pedido em 2026-12-25 depois de
+// o admin notar que confirmar número por número era repetitivo quando a
+// mesma pessoa comprou mais de um). O arquivo do comprovante é enviado pro
+// Drive UMA ÚNICA VEZ (mesma pessoa, mesmo pagamento) e a mesma URL é
+// gravada em todos os números — evita duplicar o mesmo arquivo N vezes.
+function rifaAdminPreencherComprovante(p) {
+  // aceita tanto `numeros` (array, novo) quanto `numero` (singular, mantido
+  // por compatibilidade caso algo ainda chame no formato antigo)
+  var numerosBrutos = p.numeros || (p.numero ? [p.numero] : []);
+  var numeros = numerosBrutos.map(Number).filter(function (n) { return n && !isNaN(n); });
+  var nome = (p.nome || '').toString().trim();
+  var telefone = (p.telefone || '').toString().trim();
+  var ehWhatsapp = !!p.ehWhatsapp;
+  var nomePublico = !!p.nomePublico;
+  var base64 = p.arquivoBase64;
+  var mimeType = p.mimeType || 'image/jpeg';
+  var nomeArquivo = p.nomeArquivo || 'comprovante.jpg';
+  if (!numeros.length) return { ok: false, erro: 'Nenhum número informado.' };
+  if (!nome) return { ok: false, erro: 'Informe o nome do comprador.' };
+  if (!telefone) return { ok: false, erro: 'Informe o telefone de contato.' };
+  if (!base64) return { ok: false, erro: 'Comprovante não recebido.' };
+  if (mimeType.indexOf('image/') !== 0 && mimeType !== 'application/pdf') {
+    return { ok: false, erro: 'Só é possível enviar imagem ou PDF como comprovante (recebido: ' + mimeType + ').' };
+  }
+  if (rifaGetConfig().vencedor_numero) return { ok: false, erro: 'Essa rifa já foi encerrada — o sorteio já saiu.' };
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+
+  try {
+    var aba = _rifaAbaNumeros();
+    // confere TODOS antes de gravar qualquer um — evita subir o arquivo e
+    // gravar metade do lote se um dos números já não estiver mais elegível
+    for (var i = 0; i < numeros.length; i++) {
+      var statusAtual = aba.getRange(_rifaLinhaDoNumero(numeros[i]), RIFA_COL_STATUS).getValue();
+      if (statusAtual !== 'reservado' && statusAtual !== 'aguardando_confirmacao') {
+        return { ok: false, erro: 'Número ' + numeros[i] + ' não está mais reservado — pode já ter expirado ou sido cancelado.' };
+      }
+    }
+
+    var pasta = _rifaPastaComprovantes();
+    var bytes = Utilities.base64Decode(base64);
+    var blob = Utilities.newBlob(bytes, mimeType, 'num_' + numeros.join('-') + '_' + nomeArquivo);
+    var arquivo = pasta.createFile(blob);
+    var url = arquivo.getUrl();
+    var agora = new Date();
+
+    for (var j = 0; j < numeros.length; j++) {
+      var linha = _rifaLinhaDoNumero(numeros[j]);
+      aba.getRange(linha, RIFA_COL_STATUS).setValue('aguardando_confirmacao');
+      aba.getRange(linha, RIFA_COL_NOME).setValue(nome);
+      aba.getRange(linha, RIFA_COL_TELEFONE).setValue(telefone);
+      aba.getRange(linha, RIFA_COL_NOME_PUBLICO).setValue(nomePublico);
+      aba.getRange(linha, RIFA_COL_EH_WHATSAPP).setValue(ehWhatsapp);
+      aba.getRange(linha, RIFA_COL_COMPROVANTE_URL).setValue(url);
+      aba.getRange(linha, RIFA_COL_TS_COMPROVANTE).setValue(agora);
+    }
+    // sem _rifaAvisarAdminPorEmail aqui — é o próprio admin preenchendo,
+    // avisar por e-mail "comprovante recebido" seria notificar a si mesmo
+  } finally {
+    lock.releaseLock();
+  }
+  _rifaAtualizarBackupJson();
+  return { ok: true };
 }
 
 // Pasta raiz (sempre a mesma) > uma subpasta por campanha, nomeada em
@@ -2773,6 +2885,18 @@ function rifaAdminDefinirVencedor(p) {
 function rifaAdminDefinirMensagemVencedor(p) {
   var mensagem = (p.mensagem || '').toString().trim();
   _rifaSetConfigValor('vencedor_mensagem_extra', mensagem);
+  _rifaAtualizarBackupJson();
+  return { ok: true };
+}
+
+// Mensagem avulsa pro topo da página pública (ex.: "Bom dia, arrecadamos
+// R$X até agora!") — fora de RIFA_CHAVES_CONTEUDO de propósito: não passa
+// pelo ciclo de rascunho/Publicar da rifa, tem efeito imediato assim que o
+// admin clica em "Publicar mensagem", igual vencedor_mensagem_extra. p.mensagem
+// vazio equivale a "remover a publicação" (o popup some da página pública).
+function rifaAdminDefinirMensagemAviso(p) {
+  var mensagem = (p.mensagem || '').toString().trim();
+  _rifaSetConfigValor('mensagem_aviso', mensagem);
   _rifaAtualizarBackupJson();
   return { ok: true };
 }
