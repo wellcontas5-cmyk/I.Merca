@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 3.2 — 2026-12-24
+// Versão 3.3 — 2026-12-24
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '3.2', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '3.3', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
@@ -3106,21 +3106,32 @@ function rifaAdminReiniciarCampanha(p) {
 // total, mesma planilha). Função em vez de array fixo porque total_numeros
 // muda conforme a quantidade pedida em cada caso.
 function _rifaConfigPadrao(totalNumeros) {
+  // Valores de CONTEÚDO (Pix, produto, preço, tempo de reserva, % do
+  // sorteio, e-mail, subtítulo) ficam em branco/zero de propósito — são
+  // dados que variam de campanha pra campanha, e deixar um exemplo
+  // pré-preenchido (como "Kit Natura Ekos Maracujá" ou "15") é fácil de
+  // esquecer de trocar e acabar publicando errado sem perceber. Como são
+  // todos campos do sistema de rascunho/publicação, ficar em branco aqui
+  // não afeta nada ao vivo — só aparece depois que o admin preenche e
+  // clica em "Publicar" (pedido em 2026-12-24, depois de reiniciar do zero
+  // e notar o conteúdo de teste ainda vindo pré-preenchido). `sorteio_metodo`
+  // e `titulo_rifa` continuam com um texto padrão genérico, que serve pra
+  // qualquer campanha sem precisar trocar.
   return [
-    ['pix_chave', 'COLOQUE_SUA_CHAVE_PIX_AQUI'],
-    ['pix_nome', 'Nome do titular da chave Pix'],
-    ['valor_numero', 15],
+    ['pix_chave', ''],
+    ['pix_nome', ''],
+    ['valor_numero', 0],
     ['total_numeros', totalNumeros],
-    ['tempo_reserva_minutos', 30],
-    ['produto_titulo', 'Kit Natura Ekos Maracujá'],
-    ['produto_descricao', 'Um kit completo pra relaxar: óleo corporal Trifólio, creme para o corpo e sabonete líquido, todos com o perfume adocicado e refrescante do maracujá. Vem na embalagem presente da Natura, pronto pra presentear (ou se presentear) assim que o número sortudo sair.'],
+    ['tempo_reserva_minutos', 0],
+    ['produto_titulo', ''],
+    ['produto_descricao', ''],
     ['produto_foto_url', ''],
     ['sorteio_data_hora', ''],
-    ['sorteio_percentual_gatilho', 95],
+    ['sorteio_percentual_gatilho', 0],
     ['sorteio_metodo', 'Sorteio ao vivo, gravado na própria plataforma, entre os números confirmados/pagos'],
-    ['admin_email', 'seuemail@gmail.com'],
+    ['admin_email', ''],
     ['titulo_rifa', 'Rifa Solidária'],
-    ['subtitulo_rifa', 'Toda ajuda vai direto para o tratamento de saúde.'],
+    ['subtitulo_rifa', ''],
     ['sogro_nome', ''],
     ['sogro_foto_url', ''],
     ['sogro_historia', ''],
