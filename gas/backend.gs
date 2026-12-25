@@ -1,5 +1,5 @@
 // I.Merca — Backend centralizado (SaaS)
-// Versão 2.9 — 2026-12-24
+// Versão 3.1 — 2026-12-24
 //
 // ARQUITETURA:
 //   - Este script fica implantado UMA VEZ na sua conta Google (Wellington)
@@ -47,7 +47,7 @@ function _rotear(p) {
     var acao = p.acao || '';
 
     // ── Rotas públicas (sem token, sem adminToken) ──
-    if (acao === 'ping')           return { ok: true, versao: '2.9', ts: new Date().toISOString() };
+    if (acao === 'ping')           return { ok: true, versao: '3.1', ts: new Date().toISOString() };
     if (acao === 'verificarCfgPin') return verificarCfgPin(p);
 
     // ── RIFA — bloco temporário, remover quando a rifa terminar (ver CLAUDE.md) ──
@@ -68,6 +68,7 @@ function _rotear(p) {
         case 'rifaAdminCancelarReserva':    return rifaAdminCancelarReserva(p);
         case 'rifaAdminListarVendidos':     return rifaAdminListarVendidos();
         case 'rifaAdminAdicionarBloco':     return rifaAdminAdicionarBloco(p);
+        case 'rifaAdminRemoverBloco':       return rifaAdminRemoverBloco(p);
         case 'rifaAdminReverterConfirmacao': return rifaAdminReverterConfirmacao(p);
         case 'rifaAdminDefinirVencedor':    return rifaAdminDefinirVencedor(p);
         case 'rifaAdminDefinirMensagemVencedor': return rifaAdminDefinirMensagemVencedor(p);
@@ -2580,6 +2581,12 @@ function rifaAdminCancelarReserva(p) {
 // LockService da reserva pra duas chamadas simultâneas não criarem números
 // duplicados.
 function rifaAdminAdicionarBloco(p) {
+  // pede PIN igual outras ações que mudam a rifa de forma irreversível — uma
+  // digitação por acidente aqui pode adicionar centenas de números à toa,
+  // e desfazer isso manualmente depois dá mais trabalho que digitar o PIN
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra adicionar o bloco.' };
+  }
   var quantidade = Math.floor(Number(p.quantidade));
   if (!quantidade || quantidade < 1 || quantidade > 1000) {
     return { ok: false, erro: 'Quantidade inválida (use um número entre 1 e 1000).' };
@@ -2606,6 +2613,54 @@ function rifaAdminAdicionarBloco(p) {
   }
   _rifaAtualizarBackupJson();
   return resultado;
+}
+
+// Reverso do "Adicionar bloco" — tira sempre os números do TOPO (maior
+// numeração), nunca do meio nem do início, pra não bagunçar a sequência.
+// Só remove se TODOS os números do bloco estiverem 'disponivel' — se algum
+// já tem reserva, comprovante ou venda, recusa a remoção inteira (não remove
+// parte do bloco) pra nunca apagar silenciosamente um dado real de comprador.
+function rifaAdminRemoverBloco(p) {
+  if (!_rifaPinConfere(p.pin)) {
+    return { ok: false, erro: 'PIN incorreto. Digite seu PIN atual pra remover o bloco.' };
+  }
+  var quantidade = Math.floor(Number(p.quantidade));
+  if (!quantidade || quantidade < 1 || quantidade > 1000) {
+    return { ok: false, erro: 'Quantidade inválida (use um número entre 1 e 1000).' };
+  }
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return { ok: false, erro: 'Sistema ocupado, tente novamente.' }; }
+
+  try {
+    var aba = _rifaAbaNumeros();
+    var ultimaLinha = aba.getLastRow();
+    var totalAtual = ultimaLinha >= 2 ? ultimaLinha - 1 : 0;
+
+    if (quantidade >= totalAtual) {
+      return { ok: false, erro: 'Não dá pra remover ' + quantidade + ' — a rifa tem só ' + totalAtual + ' número(s), e precisa sobrar pelo menos 1.' };
+    }
+
+    var primeiraLinhaDoBloco = ultimaLinha - quantidade + 1;
+    var dadosBloco = aba.getRange(primeiraLinhaDoBloco, 1, quantidade, RIFA_COL_STATUS).getValues();
+    var naoDisponiveis = [];
+    for (var i = 0; i < dadosBloco.length; i++) {
+      if (dadosBloco[i][RIFA_COL_STATUS - 1] !== 'disponivel') naoDisponiveis.push(dadosBloco[i][RIFA_COL_NUMERO - 1]);
+    }
+    if (naoDisponiveis.length) {
+      return { ok: false, erro: 'Não dá pra remover — o(s) número(s) ' + naoDisponiveis.join(', ') + ' já têm reserva, comprovante ou venda. Cancele essas reservas antes, ou remova uma quantidade menor.' };
+    }
+
+    aba.deleteRows(primeiraLinhaDoBloco, quantidade);
+    var novoTotal = totalAtual - quantidade;
+    _rifaSetConfigValor('total_numeros', novoTotal);
+
+    var resultadoRemover = { ok: true, novoTotal: novoTotal, quantidadeRemovida: quantidade };
+  } finally {
+    lock.releaseLock();
+  }
+  _rifaAtualizarBackupJson();
+  return resultadoRemover;
 }
 
 function _rifaSetConfigValor(chave, valor) {
